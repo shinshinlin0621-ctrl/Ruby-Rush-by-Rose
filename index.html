@@ -1,0 +1,3538 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ruby Rush - 音樂節奏三消試玩版</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background: radial-gradient(circle at top, #2d0a1e 0%, #12040d 100%);
+            color: #fff;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 遊戲棋盤格設計 */
+        .board-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 2px solid rgba(255, 77, 109, 0.35);
+            box-shadow: 0 0 30px rgba(225, 29, 72, 0.25), inset 0 0 20px rgba(0, 0, 0, 0.6);
+            border-radius: 20px;
+            padding: 10px;
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            max-width: 420px;
+            margin: 0 auto;
+            touch-action: none;
+        }
+
+        /* 動物格子 */
+        .gem-cell {
+            position: relative;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s;
+        }
+
+        .gem-cell:hover {
+            background: rgba(255, 255, 255, 0.12);
+        }
+
+        .gem-cell.selected {
+            background: rgba(255, 215, 0, 0.25);
+            box-shadow: 0 0 15px rgba(255, 215, 0, 0.8);
+            transform: scale(1.12);
+            z-index: 10;
+        }
+
+        .gem-svg {
+            width: 82%;
+            height: 82%;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.5));
+            transition: transform 0.2s ease;
+        }
+
+        @keyframes popOut {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.35); opacity: 0.8; }
+            100% { transform: scale(0); opacity: 0; }
+        }
+        .gem-matched {
+            animation: popOut 0.3s forwards ease-out;
+        }
+
+        @keyframes dropIn {
+            0% { transform: translateY(-25px) scale(0.8); opacity: 0.5; }
+            100% { transform: translateY(0) scale(1); opacity: 1; }
+        }
+        .gem-drop {
+            animation: dropIn 0.25s ease-out;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 15px #f43f5e, 0 0 30px #fbbf24; transform: scale(1); }
+            50% { box-shadow: 0 0 25px #f43f5e, 0 0 50px #fbbf24; transform: scale(1.04); }
+        }
+        .rush-ready {
+            animation: pulseGlow 1.2s infinite;
+            background: linear-gradient(135deg, #e11d48, #f59e0b) !important;
+        }
+
+        .piano-key {
+            transition: all 0.08s;
+        }
+        .piano-key:active, .piano-key.active-key {
+            transform: translateY(4px);
+            background-color: #fde047 !important;
+            box-shadow: 0 0 18px #facc15;
+        }
+
+        @keyframes nodeBounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+        .current-stage-node {
+            animation: nodeBounce 1.8s infinite ease-in-out;
+        }
+
+        /* 地圖捲動美化 */
+        .map-scroll {
+            -webkit-overflow-scrolling: touch;
+            touch-action: pan-y;
+            overscroll-behavior: contain;
+        }
+        .map-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .map-scroll::-webkit-scrollbar-thumb {
+            background: rgba(251, 191, 36, 0.35);
+            border-radius: 999px;
+        }
+
+        /* 調號升降記號 SVG 樣式 */
+        .key-sig-symbol {
+            font-size: 15px;
+            font-weight: 900;
+            fill: #1e293b;
+            font-family: 'Noto Sans TC', serif;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start pt-2 sm:pt-3 px-3 sm:px-5 pb-3 gap-1.5">
+
+    <!-- 頂部全域狀態列（音效開關 & 遊玩中返回地圖按鈕） -->
+    <header class="w-full max-w-md flex items-center justify-between mb-0.5">
+        <div class="flex items-center gap-2">
+            <button id="headerBackToMapBtn" onclick="requestReturnToWorldMap()" class="hidden px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold text-rose-100 items-center gap-1 transition">
+                <span>🗺️</span>
+                <span>地圖</span>
+            </button>
+            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-500/40 font-black text-base">
+                🦊
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-black tracking-wide bg-gradient-to-r from-rose-300 via-amber-200 to-rose-400 bg-clip-text text-transparent">
+                    RUBY RUSH
+                </h1>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-1.5">
+            <div id="stepsUntilLessonBadge" class="hidden px-2 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[11px] font-bold text-emerald-300">
+                🎼 <span id="stepsUntilLessonDisplay">3步後教學</span>
+            </div>
+            <button id="bgmToggleBtn" class="px-2.5 py-1.5 rounded-full bg-amber-500/25 hover:bg-amber-500/40 border border-amber-300/50 text-xs font-black text-amber-100 flex items-center gap-1 transition shadow">
+                <span id="bgmIcon">🔊</span>
+                <span id="bgmText">最大音量開啟</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ================================================================= -->
+    <!-- 畫面 A：多鄰國式闖關地圖 (World Map - 免登入直接暢玩 + 選填排行榜) -->
+    <!-- ================================================================= -->
+    <section id="worldMapScreen" class="w-full max-w-md pt-0.5">
+        <div class="bg-white/5 backdrop-blur-md border border-white/10 rounded-3xl p-3.5 shadow-2xl flex flex-col">
+            
+            <!-- 玩家雲端帳號與進度同步列 -->
+            <div class="bg-slate-900/80 border border-indigo-400/30 rounded-2xl p-2 mb-2 shrink-0">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center shrink-0 shadow">
+                            <!-- Google G 標誌 SVG -->
+                            <svg viewBox="0 0 24 24" class="w-5 h-5">
+                                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                                <path fill="#FBBC05" d="M5.3 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14s.6 4.6 1.6 6.6l3.7-2.8z"/>
+                                <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 19.9 7.4 23 12 23z"/>
+                            </svg>
+                        </div>
+                        <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span id="playerDisplayName" class="text-xs font-black text-white truncate">訪客鋼琴家（免登入暢玩）</span>
+                            <span id="cloudSyncBadge" class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold shrink-0">🎮 免登入已就緒</span>
+                        </div>
+                        <div id="playerFullIdDisplay" class="text-[9px] text-slate-400 truncate">不登入也能直接玩！想上榜再點右側設定</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="profileActionBtn" onclick="openPlayerProfileModal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-amber-200 transition">
+                        ✏️ 綁定 Google
+                    </button>
+                    <button id="logoutBtn" onclick="logoutPlayerProfile()" class="hidden px-2 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[11px] font-bold text-rose-200 transition">
+                        🚪 登出
+                    </button>
+                </div>
+            </div>
+
+            <!-- 多玩家即時競賽排行榜 -->
+            <div class="bg-black/35 border border-amber-400/25 rounded-2xl p-2 mb-2 shrink-0">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[11px] font-black text-amber-300 flex items-center gap-1">
+                        <span>🏆</span>
+                        <span>多玩家闖關競賽排行榜</span>
+                    </span>
+                    <span class="text-[9px] text-slate-400">依關卡進度與總分即時排名</span>
+                </div>
+                <div id="leaderboardList" class="space-y-1 max-h-16 overflow-y-auto map-scroll pr-1">
+                    <div class="text-[11px] text-slate-400 text-center py-1">正在同步全球鋼琴手排行榜...</div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between mb-1.5 shrink-0">
+                <div>
+                    <h2 class="text-sm font-black text-amber-300">🗺️ 音樂森林闖關地圖</h2>
+                    <p class="text-[10px] text-rose-200/80">32 關鋼琴全課程 C4~G5・多調性與進階節奏・支援真實鋼琴收音</p>
+                </div>
+                <div class="text-right">
+                    <span class="text-[10px] text-slate-400 block">目前進度</span>
+                    <span id="mapProgressText" class="text-xs font-black text-emerald-300">第 1 / 32 關</span>
+                </div>
+            </div>
+
+            <!-- 關卡節點路徑 -->
+            <div id="worldMapNodes" class="max-h-[38vh] overflow-y-auto map-scroll flex flex-col gap-2 py-1 px-1 border border-white/10 rounded-2xl bg-black/20">
+                <!-- 由 JS 動態生成 32 個關卡節點 -->
+            </div>
+        </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- 畫面 B：單關三消遊玩主畫面 (Game Play Screen) -->
+    <!-- ================================================================= -->
+    <main id="gamePlayScreen" class="w-full max-w-md flex-1 hidden flex-col justify-between my-1">
+        <!-- 關卡資訊與目標進度條 -->
+        <div class="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 mb-2 shadow-lg">
+            <div class="flex items-center justify-between mb-1.5">
+                <span id="stageTitleBadge" class="text-xs font-black text-amber-300">第 1 關：音符森林起點</span>
+                <span id="stageMusicTopicBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
+                    🎼 Unit 1
+                </span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="bg-black/35 rounded-xl p-1.5 border border-rose-500/20">
+                    <div class="text-[10px] text-rose-200/80">🦊 紅狐狸目標</div>
+                    <div id="rubyTargetDisplay" class="text-base font-black text-rose-400">0/14</div>
+                </div>
+                <div class="bg-black/35 rounded-xl p-1.5 border border-amber-500/20">
+                    <div class="text-[10px] text-amber-200/80">👣 剩餘步數</div>
+                    <div id="movesDisplay" class="text-base font-black text-amber-300">7</div>
+                </div>
+                <div class="bg-black/35 rounded-xl p-1.5 border border-emerald-500/20">
+                    <div class="text-[10px] text-emerald-200/80">🎼 距離教學</div>
+                    <div id="nextLessonStepBox" class="text-base font-black text-emerald-300">3 步</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RUSH 音浪能量條與大招按鈕 -->
+        <div class="bg-white/5 border border-white/10 rounded-2xl px-3 py-2 mb-2 flex items-center gap-2.5">
+            <div class="flex-1">
+                <div class="flex justify-between text-[10px] font-bold mb-1">
+                    <span class="text-rose-200">⚡ RUSH 音浪能量</span>
+                    <span id="rushPercentText" class="text-amber-300">0%</span>
+                </div>
+                <div class="w-full h-2.5 bg-black/50 rounded-full overflow-hidden">
+                    <div id="rushBar" class="h-full bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+            <button id="rushBtn" disabled class="px-3 py-1.5 rounded-xl bg-white/10 text-white/40 font-black text-xs transition cursor-not-allowed whitespace-nowrap">
+                🔥 釋放音浪
+            </button>
+        </div>
+
+        <!-- 連擊提示橫幅 -->
+        <div id="comboBanner" class="h-6 flex items-center justify-center opacity-0 transition-opacity duration-200 mb-1">
+            <span id="comboText" class="px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-xs font-black text-white shadow">
+                2x 節奏連擊！
+            </span>
+        </div>
+
+        <!-- 7x7 動物三消棋盤 -->
+        <div id="gameBoard" class="board-grid my-auto"></div>
+
+        <!-- 底部快速進入五線譜教室／救援通關按鈕 -->
+        <div class="mt-2.5 flex gap-2">
+            <button onclick="triggerMusicLearning('🎼 主動進修！答對五線譜練習 +4 步！')" class="flex-1 py-2.5 px-3 rounded-2xl bg-indigo-600/80 hover:bg-indigo-500 border border-indigo-300/40 text-xs font-black text-white shadow-lg transition flex items-center justify-center gap-1.5">
+                <span>🎹</span>
+                <span>五線譜鋼琴練習 (+4步)</span>
+            </button>
+            <button onclick="startMusicPassRescue()" class="flex-1 py-2.5 px-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border border-emerald-300/40 text-xs font-black text-white shadow-lg transition flex items-center justify-center gap-1">
+                <span>🎵</span>
+                <span>練一下音樂直接通關</span>
+            </button>
+        </div>
+    </main>
+
+    <!-- ================================================================= -->
+    <!-- 彈窗 1：五線譜鋼琴互動教室 (支援螢幕觸控琴鍵 + 真實鋼琴麥克風收音) -->
+    <!-- ================================================================= -->
+    <div id="learningModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden items-center justify-center p-3 sm:p-4">
+        <div class="bg-gradient-to-b from-slate-900 via-indigo-950 to-slate-950 border-2 border-indigo-400/50 rounded-3xl max-w-md w-full p-4 shadow-2xl max-h-[94vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-1.5">
+                <span id="triggerReasonBadge" class="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-amber-500/25 text-amber-300 border border-amber-400/40">
+                    🎼 音樂教學時間到！
+                </span>
+                <span id="lessonUnitTitle" class="text-[11px] font-bold text-indigo-200 truncate ml-2">
+                    Unit 1：五線譜初體驗
+                </span>
+            </div>
+
+            <div class="w-full h-2.5 bg-white/10 rounded-full overflow-hidden mb-2.5">
+                <div id="lessonStepBar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 15%"></div>
+            </div>
+
+            <!-- 雙模式切換列：螢幕觸控琴鍵 vs iPad 麥克風真實鋼琴收音 -->
+            <div id="inputModeSwitchRow" class="flex items-center justify-between gap-1.5 bg-black/50 p-1 rounded-2xl border border-white/10 mb-2.5">
+                <button id="modeTouchBtn" onclick="setPianoInputMode('touch')" class="flex-1 py-1.5 px-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-[11px] transition flex items-center justify-center gap-1 shadow">
+                    <span>👆</span>
+                    <span>螢幕琴鍵</span>
+                </button>
+                <button id="modeMicBtn" onclick="setPianoInputMode('mic')" class="flex-1 py-1.5 px-2 rounded-xl bg-transparent hover:bg-white/10 text-slate-300 font-bold text-[11px] transition flex items-center justify-center gap-1">
+                    <span>🎙️</span>
+                    <span>真實鋼琴收音</span>
+                </button>
+            </div>
+
+            <!-- 即時麥克風收音狀態儀表板 (切換至真實鋼琴收音時顯示) -->
+            <div id="micPitchMonitor" class="hidden bg-cyan-950/70 border border-cyan-400/40 rounded-2xl p-2.5 mb-2.5">
+                <div class="flex items-center justify-between text-[11px] mb-1">
+                    <span class="font-black text-cyan-300 flex items-center gap-1">
+                        <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                        <span>請彈奏真實鋼琴琴鍵...</span>
+                    </span>
+                    <span id="detectedPitchBadge" class="font-black text-amber-300">等待琴聲中</span>
+                </div>
+                <div class="w-full h-2 bg-black/50 rounded-full overflow-hidden mb-1">
+                    <div id="micVolumeBar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-75" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between text-[10px] text-cyan-200/80">
+                    <span>提示：請將 iPad 放在鋼琴譜架上</span>
+                    <span id="pitchHoldText" class="font-bold text-emerald-300"></span>
+                </div>
+            </div>
+
+            <p id="musicTheoryTip" class="text-xs font-bold text-amber-200 bg-white/5 border border-white/10 rounded-xl p-2.5 mb-2.5 leading-relaxed">
+                💡 認識五線譜上的音符位置！
+            </p>
+
+            <!-- 五線譜 SVG 畫布 -->
+            <div class="bg-amber-50 rounded-2xl p-2.5 mb-2.5 shadow-inner border-2 border-amber-200/80">
+                <svg viewBox="0 0 260 112" class="w-full h-28 mx-auto overflow-visible">
+                    <!-- 五線譜五條線 (自上而下：第五線 y=22, 第四線 y=36, 第三線 y=50, 第二線 y=64, 第一線 y=78) -->
+                    <line x1="20" y1="22" x2="240" y2="22" stroke="#334155" stroke-width="1.6"/>
+                    <line x1="20" y1="36" x2="240" y2="36" stroke="#334155" stroke-width="1.6"/>
+                    <line x1="20" y1="50" x2="240" y2="50" stroke="#334155" stroke-width="1.6"/>
+                    <line x1="20" y1="64" x2="240" y2="64" stroke="#334155" stroke-width="1.6"/>
+                    <line x1="20" y1="78" x2="240" y2="78" stroke="#334155" stroke-width="1.6"/>
+                    <!-- 高音譜號 -->
+                    <text x="26" y="75" font-size="62" fill="#1e293b" font-family="serif">𝄞</text>
+                    <!-- 動態調號渲染群組（第 17~32 關多調性練習使用） -->
+                    <g id="staffKeySignatureGroup"></g>
+                    <!-- 動態音符渲染群組 -->
+                    <g id="staffNotesGroup"></g>
+                </svg>
+            </div>
+
+            <!-- 重聽示範音按鈕 -->
+            <button onclick="playCurrentLessonDemo()" class="w-full py-2 mb-2.5 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-xs font-black text-indigo-200 flex items-center justify-center gap-1.5 transition">
+                <span>🔊</span>
+                <span id="replayBtnLabel">重聽這個音的鋼琴聲</span>
+            </button>
+
+            <!-- 互動模式 A：螢幕鋼琴鍵盤 (支援 C4~C5 中音八度 與 G4~G5 高音延伸八度切換) -->
+            <div id="pianoKeyboardWrapper">
+                <div class="flex items-center justify-between mb-1.5 px-1">
+                    <span class="text-[10px] font-bold text-slate-300">🎹 螢幕鋼琴音域切換：</span>
+                    <div class="flex gap-1">
+                        <button id="octaveLowBtn" onclick="switchKeyboardOctave('low')" class="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] transition">
+                            中音 (C4~C5)
+                        </button>
+                        <button id="octaveHighBtn" onclick="switchKeyboardOctave('high')" class="px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 font-bold text-[10px] transition">
+                            高音 (G4~G5)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 鍵盤 1：C4 ~ C5 (Do Re Mi Fa Sol La Si 高音Do) -->
+                <div id="pianoKeyboardLow" class="grid grid-cols-8 gap-1 h-24 mb-2">
+                    <button data-note="C4" onclick="pressStaffPianoKey('C4', 'Do', this)" class="piano-key bg-amber-50 text-rose-700 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md border-t-2 border-amber-400">
+                        <span class="key-label text-[11px] sm:text-xs">Do</span>
+                        <span class="text-[8px] text-rose-400">C4</span>
+                    </button>
+                    <button data-note="D4" onclick="pressStaffPianoKey('D4', 'Re', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">Re</span>
+                        <span class="text-[8px] text-slate-400">D4</span>
+                    </button>
+                    <button data-note="E4" onclick="pressStaffPianoKey('E4', 'Mi', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">Mi</span>
+                        <span class="text-[8px] text-slate-400">E4</span>
+                    </button>
+                    <button data-note="F4" onclick="pressStaffPianoKey('F4', 'Fa', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">Fa</span>
+                        <span class="text-[8px] text-slate-400">F4</span>
+                    </button>
+                    <button data-note="G4" onclick="pressStaffPianoKey('G4', 'Sol', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">Sol</span>
+                        <span class="text-[8px] text-slate-400">G4</span>
+                    </button>
+                    <button data-note="A4" onclick="pressStaffPianoKey('A4', 'La', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">La</span>
+                        <span class="text-[8px] text-slate-400">A4</span>
+                    </button>
+                    <button data-note="B4" onclick="pressStaffPianoKey('B4', 'Si', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                        <span class="key-label text-[11px] sm:text-xs">Si</span>
+                        <span class="text-[8px] text-slate-400">B4</span>
+                    </button>
+                    <button data-note="C5" onclick="pressStaffPianoKey('C5', '高音Do', this)" class="piano-key bg-sky-50 text-indigo-800 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md border-t-2 border-sky-400">
+                        <span class="key-label text-[11px] sm:text-xs">Do</span>
+                        <span class="text-[8px] text-indigo-500">C5</span>
+                    </button>
+                </div>
+
+                <!-- 鍵盤 2：G4 ~ G5 (Sol La Si Do Re Mi Fa Sol，供第 9～16 關高音延伸使用) -->
+                <div id="pianoKeyboardHigh" class="hidden grid-cols-8 gap-1 h-24 mb-2">
+                        <button data-note="G4" onclick="pressStaffPianoKey('G4', 'Sol', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">Sol</span>
+                            <span class="text-[8px] text-slate-400">G4</span>
+                        </button>
+                        <button data-note="A4" onclick="pressStaffPianoKey('A4', 'La', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">La</span>
+                            <span class="text-[8px] text-slate-400">A4</span>
+                        </button>
+                        <button data-note="B4" onclick="pressStaffPianoKey('B4', 'Si', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">Si</span>
+                            <span class="text-[8px] text-slate-400">B4</span>
+                        </button>
+                        <button data-note="C5" onclick="pressStaffPianoKey('C5', '高音Do', this)" class="piano-key bg-amber-50 text-rose-700 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md border-t-2 border-amber-400">
+                            <span class="key-label text-[11px] sm:text-xs">Do</span>
+                            <span class="text-[8px] text-rose-400">C5</span>
+                        </button>
+                        <button data-note="D5" onclick="pressStaffPianoKey('D5', '高音Re', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">Re</span>
+                            <span class="text-[8px] text-indigo-500">D5</span>
+                        </button>
+                        <button data-note="E5" onclick="pressStaffPianoKey('E5', '高音Mi', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">Mi</span>
+                            <span class="text-[8px] text-indigo-500">E5</span>
+                        </button>
+                        <button data-note="F5" onclick="pressStaffPianoKey('F5', '高音Fa', this)" class="piano-key bg-white text-slate-900 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md">
+                            <span class="key-label text-[11px] sm:text-xs">Fa</span>
+                            <span class="text-[8px] text-indigo-500">F5</span>
+                        </button>
+                        <button data-note="G5" onclick="pressStaffPianoKey('G5', '高音Sol', this)" class="piano-key bg-sky-50 text-indigo-800 rounded-b-lg rounded-t-sm font-black flex flex-col justify-end items-center pb-1.5 shadow-md border-t-2 border-sky-400">
+                            <span class="key-label text-[11px] sm:text-xs">Sol</span>
+                            <span class="text-[8px] text-indigo-500">G5</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 互動模式 B：節奏拍子選擇與節拍器敲擊面板 (第 7、8、14、15、16 關啟用) -->
+                <div id="rhythmAnswerContainer" class="hidden grid-cols-2 gap-2 mb-2"></div>
+
+                <p id="musicFeedback" class="text-center text-xs font-bold text-amber-300 h-5 mb-2"></p>
+
+                <!-- 預留贊助商廣告空位（不直接送過關或加步數） -->
+                <button onclick="handleReservedAdSlot()" class="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-dashed border-white/25 text-[11px] text-slate-400 font-bold transition">
+                    📺 贊助商廣告版位（預留空位・敬請期待）
+                </button>
+                <p id="reservedAdNotice" class="text-center text-[10px] text-amber-300/90 h-4 mt-1"></p>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 彈窗 2：關卡突破與步數用完結算畫面 -->
+    <!-- ========================================== -->
+    <div id="endGameModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+        <div class="bg-gradient-to-b from-slate-900 to-rose-950 border-2 border-amber-400/50 rounded-3xl max-w-xs w-full p-6 text-center shadow-2xl">
+            <div id="endEmoji" class="text-5xl mb-2">👑</div>
+            <h3 id="endTitle" class="text-xl font-black text-amber-300 mb-1">關卡突破！</h3>
+            <p id="endSubtitle" class="text-xs text-rose-200/90 mb-4 leading-relaxed">太厲害了！進度已自動存檔！</p>
+            <div class="grid grid-cols-2 gap-2 bg-black/40 rounded-2xl p-3 mb-4 border border-white/10">
+                <div>
+                    <div class="text-[10px] text-slate-400">本關得分</div>
+                    <div id="finalScore" class="text-lg font-black text-amber-300">0</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">紅狐狸進度</div>
+                    <div id="finalRubies" class="text-lg font-black text-rose-400">0/14</div>
+                </div>
+            </div>
+            <div id="endActionButtons" class="flex flex-col gap-2"></div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 彈窗 3：防誤觸返回地圖確認視窗 -->
+    <!-- ========================================== -->
+    <div id="confirmExitModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+        <div class="bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-rose-400/50 rounded-3xl max-w-xs w-full p-6 text-center shadow-2xl">
+            <div class="text-4xl mb-2">🗺️</div>
+            <h3 class="text-lg font-black text-white mb-2">確定要返回闖關地圖嗎？</h3>
+            <p class="text-xs text-rose-200/85 mb-5 leading-relaxed">
+                確定要退出並結束這場遊戲嗎？如果確定，請按下「確定返回地圖」。
+            </p>
+            <div class="flex flex-col gap-2">
+                <button onclick="confirmReturnToWorldMap()" class="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 font-black text-xs text-white shadow-lg transition">
+                    確定返回地圖
+                </button>
+                <button onclick="cancelReturnToWorldMap()" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-xs text-slate-200 transition">
+                    繼續留在關卡遊玩
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 彈窗 4：Google 帳號綁定與競賽名稱設定視窗 -->
+    <!-- ========================================== -->
+    <div id="playerProfileModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+        <div class="bg-gradient-to-b from-slate-900 to-indigo-950 border-2 border-indigo-400/50 rounded-3xl max-w-xs w-full p-6 text-center shadow-2xl">
+            <div class="w-12 h-12 rounded-full bg-white flex items-center justify-center mx-auto mb-3 shadow-lg">
+                <svg viewBox="0 0 24 24" class="w-7 h-7">
+                    <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                    <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                    <path fill="#FBBC05" d="M5.3 14.8c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14s.6 4.6 1.6 6.6l3.7-2.8z"/>
+                    <path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 19.9 7.4 23 12 23z"/>
+                </svg>
+            </div>
+            <h3 class="text-lg font-black text-white mb-1">Google 玩家競賽資料</h3>
+            <p class="text-[11px] text-rose-200/85 mb-4 leading-relaxed">
+                綁定你的 Google 帳號名稱與信箱，系統會自動記住你的關卡進度並顯示在多玩家排行榜上！
+            </p>
+            <div class="flex flex-col gap-2.5 text-left mb-4">
+                <div>
+                    <label class="text-[10px] font-bold text-slate-300 block mb-1">競賽顯示暱稱</label>
+                    <input id="inputPlayerName" type="text" maxlength="16" placeholder="例如：王小明 / Melody" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white focus:outline-none focus:border-amber-400">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-300 block mb-1">Google 帳號信箱（選填，用於識別）</label>
+                    <input id="inputPlayerEmail" type="email" maxlength="40" placeholder="example@gmail.com" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/20 text-xs text-white focus:outline-none focus:border-amber-400">
+                </div>
+            </div>
+            <div class="flex flex-col gap-2">
+                <button onclick="savePlayerProfileAndSync()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 font-black text-xs text-white shadow-lg transition">
+                    儲存並同步至雲端排行榜
+                </button>
+                <button id="modalLogoutBtn" onclick="logoutPlayerProfile()" class="hidden w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-bold text-rose-200 transition">
+                    🚪 登出目前帳號（切換回免登入訪客）
+                </button>
+                <button onclick="closePlayerProfileModal()" class="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-300 transition">
+                    關閉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cordova 打包核心橋接 (在網頁預覽時自動安全略過，在 App 中自動生效) -->
+    <script src="cordova.js"></script>
+
+    <!-- Firebase 雲端進度存檔與多人競賽排行榜模組 -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        window.CloudSync = {
+            ready: false,
+            isLoggedIn: false,
+            userId: null,
+            playerName: '訪客鋼琴家（免登入暢玩）',
+            playerEmail: '',
+            totalScore: 0,
+            allPlayers: [],
+            saveProgress: async function(unlockedStage, addedScore) {},
+            updateProfile: async function(newName, newEmail) {},
+            logoutProfile: async function() {}
+        };
+
+        async function initCloudSystem() {
+            const syncBadge = document.getElementById('cloudSyncBadge');
+            const idDisplay = document.getElementById('playerFullIdDisplay');
+
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    syncBadge.textContent = '💾 本機存檔模式';
+                    idDisplay.textContent = 'ID: local-player';
+                    return;
+                }
+
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (!user) return;
+                    const uid = user.uid;
+                    window.CloudSync.userId = uid;
+                    window.CloudSync.ready = true;
+
+                    idDisplay.textContent = `玩家 ID: ${uid}`;
+                    syncBadge.textContent = '☁️ 雲端已連線';
+
+                    const privateProfileRef = doc(db, 'artifacts', appId, 'users', uid, 'profile', 'progress');
+                    const publicLeaderboardRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaderboard', uid);
+
+                    try {
+                        const snap = await getDoc(privateProfileRef);
+                        if (snap.exists()) {
+                            const data = snap.data();
+                            if (data.unlockedStage && data.unlockedStage > window.unlockedStageNum) {
+                                window.unlockedStageNum = data.unlockedStage;
+                            }
+                            window.CloudSync.totalScore = data.totalScore || 0;
+                            window.CloudSync.isLoggedIn = Boolean(data.isLoggedIn);
+                            window.CloudSync.playerName = window.CloudSync.isLoggedIn
+                                ? (data.playerName || user.displayName || `鋼琴家_${uid.slice(0, 4)}`)
+                                : '訪客鋼琴家（免登入暢玩）';
+                            window.CloudSync.playerEmail = window.CloudSync.isLoggedIn ? (data.playerEmail || user.email || '') : '';
+                        } else {
+                            window.CloudSync.isLoggedIn = false;
+                            window.CloudSync.playerName = '訪客鋼琴家（免登入暢玩）';
+                            window.CloudSync.playerEmail = '';
+                            await setDoc(privateProfileRef, {
+                                isLoggedIn: false,
+                                unlockedStage: window.unlockedStageNum || 1,
+                                totalScore: 0,
+                                playerName: window.CloudSync.playerName,
+                                playerEmail: window.CloudSync.playerEmail,
+                                updatedAt: Date.now()
+                            });
+                        }
+
+                        await setDoc(publicLeaderboardRef, {
+                            userId: uid,
+                            playerName: window.CloudSync.playerName,
+                            playerEmail: window.CloudSync.playerEmail,
+                            unlockedStage: window.unlockedStageNum || 1,
+                            totalScore: window.CloudSync.totalScore,
+                            updatedAt: Date.now()
+                        }, { merge: true });
+
+                        updatePlayerHeaderUI();
+                        if (typeof window.renderWorldMap === 'function') window.renderWorldMap();
+                    } catch (err) {
+                        console.error('讀取雲端存檔失敗:', err);
+                    }
+
+                    window.CloudSync.saveProgress = async function(newUnlockedStage, stageScoreEarned) {
+                        if (!auth.currentUser) return;
+                        syncBadge.textContent = '⏳ 同步進度中...';
+                        window.CloudSync.totalScore += (stageScoreEarned || 0);
+                        const payload = {
+                            userId: uid,
+                            isLoggedIn: window.CloudSync.isLoggedIn,
+                            playerName: window.CloudSync.playerName,
+                            playerEmail: window.CloudSync.playerEmail,
+                            unlockedStage: newUnlockedStage,
+                            totalScore: window.CloudSync.totalScore,
+                            updatedAt: Date.now()
+                        };
+                        try {
+                            await setDoc(privateProfileRef, payload, { merge: true });
+                            await setDoc(publicLeaderboardRef, payload, { merge: true });
+                            syncBadge.textContent = window.CloudSync.isLoggedIn ? '✅ 已登入並存檔' : '🎮 免登入已存檔';
+                            updatePlayerHeaderUI();
+                        } catch (e) {
+                            console.error('雲端存檔錯誤:', e);
+                            syncBadge.textContent = '⚠️ 同步稍候重試';
+                        }
+                    };
+
+                    window.CloudSync.updateProfile = async function(newName, newEmail) {
+                        window.CloudSync.isLoggedIn = true;
+                        window.CloudSync.playerName = newName.trim() || `鋼琴家_${uid.slice(0, 4)}`;
+                        window.CloudSync.playerEmail = newEmail.trim();
+                        updatePlayerHeaderUI();
+                        if (!auth.currentUser) return;
+                        const payload = {
+                            userId: uid,
+                            isLoggedIn: true,
+                            playerName: window.CloudSync.playerName,
+                            playerEmail: window.CloudSync.playerEmail,
+                            unlockedStage: window.unlockedStageNum || 1,
+                            totalScore: window.CloudSync.totalScore,
+                            updatedAt: Date.now()
+                        };
+                        await setDoc(privateProfileRef, payload, { merge: true });
+                        await setDoc(publicLeaderboardRef, payload, { merge: true });
+                    };
+
+                    window.CloudSync.logoutProfile = async function() {
+                        window.CloudSync.isLoggedIn = false;
+                        window.CloudSync.playerName = '訪客鋼琴家（免登入暢玩）';
+                        window.CloudSync.playerEmail = '';
+                        updatePlayerHeaderUI();
+                        if (!auth.currentUser) return;
+                        const payload = {
+                            userId: uid,
+                            isLoggedIn: false,
+                            playerName: window.CloudSync.playerName,
+                            playerEmail: '',
+                            unlockedStage: window.unlockedStageNum || 1,
+                            totalScore: window.CloudSync.totalScore,
+                            updatedAt: Date.now()
+                        };
+                        await setDoc(privateProfileRef, payload, { merge: true });
+                        await setDoc(publicLeaderboardRef, payload, { merge: true });
+                    };
+
+                    const leaderboardCol = collection(db, 'artifacts', appId, 'public', 'data', 'leaderboard');
+                    onSnapshot(leaderboardCol, (snapshot) => {
+                        const players = [];
+                        snapshot.forEach((docSnap) => {
+                            players.push(docSnap.data());
+                        });
+                        players.sort((a, b) => {
+                            if ((b.unlockedStage || 1) !== (a.unlockedStage || 1)) {
+                                return (b.unlockedStage || 1) - (a.unlockedStage || 1);
+                            }
+                            return (b.totalScore || 0) - (a.totalScore || 0);
+                        });
+                        window.CloudSync.allPlayers = players;
+                        renderLeaderboardUI(players, uid);
+                    }, (error) => {
+                        console.error('排行榜監聽失敗:', error);
+                    });
+                });
+            } catch (e) {
+                console.error('Firebase 初始化異常:', e);
+                syncBadge.textContent = '💾 離線模式';
+            }
+        }
+
+        function updatePlayerHeaderUI() {
+            const nameEl = document.getElementById('playerDisplayName');
+            const idEl = document.getElementById('playerFullIdDisplay');
+            const syncBadge = document.getElementById('cloudSyncBadge');
+            const profileBtn = document.getElementById('profileActionBtn');
+            const logoutBtn = document.getElementById('logoutBtn');
+            const modalLogoutBtn = document.getElementById('modalLogoutBtn');
+
+            if (window.CloudSync.isLoggedIn) {
+                const emailTag = window.CloudSync.playerEmail ? ` (${window.CloudSync.playerEmail})` : '';
+                if (nameEl) nameEl.textContent = `${window.CloudSync.playerName}${emailTag}`;
+                if (idEl) idEl.textContent = `已登入 Google 競賽帳號・ID: ${window.CloudSync.userId || 'local'}`;
+                if (syncBadge) syncBadge.textContent = '✅ 已登入 Google';
+                if (profileBtn) profileBtn.textContent = '✏️ 切換帳號';
+                if (logoutBtn) logoutBtn.classList.remove('hidden');
+                if (modalLogoutBtn) modalLogoutBtn.classList.remove('hidden');
+            } else {
+                if (nameEl) nameEl.textContent = '訪客鋼琴家（免登入暢玩）';
+                if (idEl) idEl.textContent = '不登入也能直接玩！想上榜再點右側綁定';
+                if (syncBadge) syncBadge.textContent = '🎮 免登入已就緒';
+                if (profileBtn) profileBtn.textContent = '✏️ 綁定 Google';
+                if (logoutBtn) logoutBtn.classList.add('hidden');
+                if (modalLogoutBtn) modalLogoutBtn.classList.add('hidden');
+            }
+
+            const progressEl = document.getElementById('mapProgressText');
+            if (progressEl) {
+                progressEl.textContent = `第 ${window.unlockedStageNum || 1} / 32 關 (${window.CloudSync.totalScore || 0}分)`;
+            }
+        }
+        window.updatePlayerHeaderUI = updatePlayerHeaderUI;
+
+        function renderLeaderboardUI(players, currentUid) {
+            const listEl = document.getElementById('leaderboardList');
+            if (!listEl) return;
+            if (!players || players.length === 0) {
+                listEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">目前還沒有玩家紀錄，快成為第一位榜首吧！</div>`;
+                return;
+            }
+            listEl.innerHTML = players.map((p, idx) => {
+                const isMe = p.userId === currentUid;
+                const medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `#${idx + 1}`));
+                const rowBg = isMe ? 'bg-amber-500/25 border border-amber-300/50' : 'bg-white/5';
+                const mailBadge = p.playerEmail ? `<span class="text-[9px] text-indigo-300 truncate">(${p.playerEmail})</span>` : '';
+                return `
+                    <div class="flex items-center justify-between px-2 py-1 rounded-lg text-[11px] ${rowBg}">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-black shrink-0">${medal}</span>
+                            <span class="font-bold text-white truncate">${p.playerName || '神秘鋼琴手'}${isMe ? ' (你)' : ''}</span>
+                            ${mailBadge}
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0 ml-2">
+                            <span class="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-200 font-black text-[10px]">第 ${p.unlockedStage || 1} 關</span>
+                            <span class="font-black text-amber-300 text-[10px]">${p.totalScore || 0} 分</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.addEventListener('DOMContentLoaded', initCloudSystem);
+    </script>
+
+    <script>
+        /**
+         * =================================================================
+         * RUBY RUSH - 完整 16 關多鄰國鋼琴課程 (C4~G5) + 真實鋼琴麥克風收音版
+         * =================================================================
+         */
+        const BOARD_SIZE = 7;
+        const STEPS_PER_LESSON = 3; // 每走 3 步就觸發一次音樂教學
+
+        const STAGES_DATA = [
+            {
+                stageNum: 1,
+                name: '第 1 關：音符森林起點',
+                targetRubies: 14,
+                moves: 7,
+                musicUnitTitle: 'Unit 1：五線譜初體驗 (Do 與 Mi)',
+                musicDesc: '認識下加一線「Do」與第一線「Mi」',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C4', label: 'Do', tip: '💡 音符長在五線譜最下方「下加一線」上，這就是中央 Do！' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '💡 音符串在五線譜的「第一條線」上，這是 Mi！' },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '💡 再練習一次：下加一線的小鬍子音符是哪一個？' }
+                    ],
+                    [
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '💡 溫習：串在第一條線上的音符是？' },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '💡 下加一線是哪一個音呢？' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '💡 彈出第一線的 Mi 獲得補充步數！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 2,
+                name: '第 2 關：線與間的秘密山谷',
+                targetRubies: 16,
+                moves: 7,
+                musicUnitTitle: 'Unit 2：線與間進階 (Re 與 Fa)',
+                musicDesc: '認識第一線下方的「Re」與第一間「Fa」',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'D4', label: 'Re', tip: '💡 貼在第一條線正下方的音符，是 Do 的鄰居 Re！' },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '💡 夾在第一線與第二線中間（第一間）的音符是 Fa！' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '💡 串在第一條線上的音符是哪一個？' }
+                    ],
+                    [
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '💡 第一間（第一線與第二線之間）是 Fa！' },
+                        { type: 'note', note: 'D4', label: 'Re', tip: '💡 掛在第一線下方的音符是 Re！' },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '💡 回到最穩固的基地：下加一線 Do！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 3,
+                name: '第 3 關：高音譜號水晶洞窟',
+                targetRubies: 18,
+                moves: 8,
+                musicUnitTitle: 'Unit 3：第二線高手 (Sol 進階)',
+                musicDesc: '認識第二線「Sol」（本關開始隱藏琴鍵提示訓練視譜！）',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '💡 串在「第二條線」上的音符就是 Sol（第 5 個白鍵）！' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '💡 第一條線是 Mi（第 3 個白鍵）！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '💡 再彈一次第二條線的 Sol！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '💡 第一間是 Fa（第 4 個白鍵）！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '💡 第二線是 Sol（第 5 個白鍵）！' },
+                        { type: 'note', note: 'D4', label: 'Re', tip: '💡 第一線下方是 Re（第 2 個白鍵）！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 4,
+                name: '第 4 關：歡樂頌演奏廣場',
+                targetRubies: 20,
+                moves: 8,
+                musicUnitTitle: 'Unit 4：視譜彈奏《歡樂頌》',
+                musicDesc: '連續視譜彈出貝多芬《歡樂頌》前半段旋律！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '🎵 歡樂頌第 1 音：第一線 Mi' },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🎵 歡樂頌第 2 音：第一間 Fa' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🎵 歡樂頌第 3 音：第二線 Sol' }
+                    ],
+                    [
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🎵 歡樂頌第 4 音：第二線 Sol' },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🎵 歡樂頌第 5 音：第一間 Fa' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '🎵 歡樂頌第 6 音：第一線 Mi' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 5,
+                name: '第 5 關：月光樹梢的 La 與 Si',
+                targetRubies: 22,
+                moves: 8,
+                musicUnitTitle: 'Unit 5：高音區延伸 (La 與 Si)',
+                musicDesc: '認識第二間「La」與正中央第三線「Si」',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'A4', label: 'La', tip: '🌙 夾在第二線與第三線中間（第二間）的音符就是 La（A4）！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🌙 串在五線譜正中央「第三條線」上的音符就是 Si（B4）！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🌙 溫習一下：第二條線是 Sol，往上一格就是 La 喔！' }
+                    ],
+                    [
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🌙 五線譜正中間第三條線是哪個音？' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '🌙 第二間（第二線與第三線之間）是 La！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🌙 彈出第三線的 Si 繼續闖關！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 6,
+                name: '第 6 關：雲端城堡的高音 Do',
+                targetRubies: 24,
+                moves: 8,
+                musicUnitTitle: 'Unit 6：完整八度音階 (Do~高音Do)',
+                musicDesc: '認識第三間「高音 Do (C5)」，集齊完整八度音階！',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🏰 夾在第三線與第四線中間（第三間）的音符就是「高音 Do (C5)」！' },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '🏰 對比一下：下加一線是低音「中央 Do (C4)」，兩者剛好差一個八度！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🏰 再彈一次第三間的「高音 Do (C5)」！' }
+                    ],
+                    [
+                        { type: 'note', note: 'A4', label: 'La', tip: '🏰 第二間是 La！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🏰 第三線是 Si！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🏰 往上跨進第三間：高音 Do (C5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 7,
+                name: '第 7 關：節奏精靈工坊',
+                targetRubies: 26,
+                moves: 8,
+                musicUnitTitle: 'Unit 7：音符時值與節奏拍子',
+                musicDesc: '認識四分音符(1拍)、二分音符(2拍)與全音符(4拍)節奏！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter',
+                            note: 'G4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🥁 實心黑符頭＋符幹＝「四分音符」，聽節拍器示範，它佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍（四分音符）' },
+                                { id: '2', text: '2 拍（二分音符）' },
+                                { id: '4', text: '4 拍（全音符）' },
+                                { id: '0.5', text: '半拍（八分音符）' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'half',
+                            note: 'E4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🥁 空心白符頭＋符幹＝「二分音符」，聽鋼琴長音示範，它佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍（四分音符）' },
+                                { id: '2', text: '2 拍（二分音符）' },
+                                { id: '3', text: '3 拍（附點二分）' },
+                                { id: '4', text: '4 拍（全音符）' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'whole',
+                            note: 'C4',
+                            beats: 4,
+                            correctId: '4',
+                            tip: '🥁 只有空心白符頭（沒有符幹）＝「全音符」，它要數滿幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍（四分音符）' },
+                                { id: '2', text: '2 拍（二分音符）' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍（全音符）' }
+                            ]
+                        }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'eighth_pair',
+                            note: 'A4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🥁 兩個「八分音符（各半拍）」手牽手連在一起（Ti-Ti），合起來總共幾拍？',
+                            options: [
+                                { id: '1', text: '合起來 1 拍（半拍+半拍）' },
+                                { id: '2', text: '合起來 2 拍' },
+                                { id: '3', text: '合起來 3 拍' },
+                                { id: '4', text: '合起來 4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_half',
+                            note: 'G4',
+                            beats: 3,
+                            correctId: '3',
+                            tip: '🥁 空心二分音符（2拍）＋右邊一顆小附點（+1拍）＝「附點二分音符」，共幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍（圓舞曲常用）' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'half',
+                            note: 'C5',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🥁 最後複習：空心白符頭加上一根符幹的「二分音符」是幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        }
+                    ]
+                ]
+            },
+            {
+                stageNum: 8,
+                name: '第 8 關：星空交響曲小星星',
+                targetRubies: 28,
+                moves: 9,
+                musicUnitTitle: 'Unit 8：八度音階《小星星》綜合考驗',
+                musicDesc: '全八度視譜彈奏《小星星》經典跳躍旋律！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C4', label: 'Do', tip: '⭐ 《小星星》第 1 音：下加一線中央 Do！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '⭐ 《小星星》跳躍五度：第二線 Sol！' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '⭐ 《小星星》繼續往上：第二間 La！' }
+                    ],
+                    [
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '⭐ 挑戰第三間最高音：高音 Do (C5)！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '⭐ 往下走一格到第三線：Si (B4)！' },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'whole',
+                            note: 'C5',
+                            beats: 4,
+                            correctId: '4',
+                            tip: '⭐ 樂理考驗：沒有符幹的空心「全音符」需要持續彈滿幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍（完美收尾！）' },
+                                { id: '1', text: '1 拍' }
+                            ]
+                        }
+                    ]
+                ]
+            },
+            // ==================== 第 9 ～ 16 關：多鄰國鋼琴進階擴充課程 ====================
+            {
+                stageNum: 9,
+                name: '第 9 關：高空熱氣球 (高音 Re5 與 Mi5)',
+                targetRubies: 30,
+                moves: 9,
+                musicUnitTitle: 'Unit 9：高音譜號上方延伸 (D5 與 E5)',
+                musicDesc: '突破高音 Do！認識第四線「高音 Re (D5)」與第四間「高音 Mi (E5)」',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🎈 串在五線譜「第四條線」上的音符就是高音 Re (D5)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🎈 夾在第四線與第五線中間（第四間）的就是高音 Mi (E5)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🎈 溫習一下：第三間是高音 Do (C5)，往上跨線就是 D5 喔！' }
+                    ],
+                    [
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🎈 第四間（最上面兩條線中間）是高音 Mi (E5)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🎈 第四條線是高音 Re (D5)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🎈 彈出高音 Mi (E5) 讓熱氣球升空！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 10,
+                name: '第 10 關：五線譜頂端巔峰 (Fa5 與 Sol5)',
+                targetRubies: 32,
+                moves: 9,
+                musicUnitTitle: 'Unit 10：五線譜頂端挑戰 (F5 與 G5)',
+                musicDesc: '認識第五線「高音 Fa (F5)」與上加一間「高音 Sol (G5)」',
+                showKeyLabels: true,
+                lessons: [
+                    [
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🏔️ 串在五線譜最頂端「第五條線」上的音符就是高音 Fa (F5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🏔️ 坐在第五條線正上方（上加一間）的音符是高音 Sol (G5)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🏔️ 第四間是高音 Mi (E5)，往上一格就是第五線 Fa5！' }
+                    ],
+                    [
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🏔️ 坐在五線譜屋頂上方的音符是高音 Sol (G5)！' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🏔️ 串在最頂端第五線的是高音 Fa (F5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🏔️ 彈出最高音 G5 完成五線譜全音域制霸！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 11,
+                name: '第 11 關：音程跳躍訓練營 (二度與三度)',
+                targetRubies: 34,
+                moves: 9,
+                musicUnitTitle: 'Unit 11：音程距離感 (級進與跳進)',
+                musicDesc: '訓練快速視譜反應：相鄰音（二度）與隔一格（三度跳躍）',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C4', label: 'Do', tip: '🦘 起點：下加一線 Do (C4)，準備往上跳三度！' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '🦘 跳過 Re 直接到第一線 Mi (E4)——這就是「三度音程」！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🦘 再往上跳三度：從第一線跳到第二線 Sol (G4)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🦘 高音視譜盲測：第四條線是哪一個音？' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🦘 從第四線往上跳三度到第五線：高音 Fa (F5)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🦘 往下走相鄰二度回到第四間：高音 Mi (E5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 12,
+                name: '第 12 關：五度與八度大跨步',
+                targetRubies: 36,
+                moves: 10,
+                musicUnitTitle: 'Unit 12：左手伴奏常見跨度 (五度與八度)',
+                musicDesc: '訓練手指跨度記憶：C4→G4 純五度與 G4→G5 八度大跳躍！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C4', label: 'Do', tip: '🎹 五度跨步起點：下加一線 Do (C4)！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🎹 向上跨越五度：第二線 Sol (G4)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🎹 再向上跨越整整一個八度：屋頂上的高音 Sol (G5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🎹 第一間 Fa (F4)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🎹 向上跨越五度到第三間：高音 Do (C5)！' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🎹 再往上到第五線：高音 Fa (F5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 13,
+                name: '第 13 關：古典名曲殿堂《卡農》',
+                targetRubies: 38,
+                moves: 10,
+                musicUnitTitle: 'Unit 13：世界名曲《卡農 (Canon)》視譜演奏',
+                musicDesc: '連續視譜彈奏帕海貝爾《卡農》最經典的優美下行旋律！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🎻 《卡農》主旋律第 1 音：第四間高音 Mi (E5)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🎻 《卡農》主旋律第 2 音：第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🎻 《卡農》主旋律第 3 音：第三間高音 Do (C5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🎻 《卡農》繼續下行第 4 音：第三線 Si (B4)！' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '🎻 《卡農》第 5 音：第二間 La (A4)！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🎻 《卡農》第 6 音：第二線 Sol (G4)，太美了！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 14,
+                name: '第 14 關：靜默的藝術 (休止符與切分拍)',
+                targetRubies: 40,
+                moves: 10,
+                musicUnitTitle: 'Unit 14：進階節奏教室 (休止符與附點節奏)',
+                musicDesc: '學會「不彈出聲音也是音樂」！認識四分休止符與附點四分音符',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter_rest',
+                            note: 'G4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🤫 像閃電一樣的符號是「四分休止符」，代表要安靜休息幾拍？',
+                            options: [
+                                { id: '1', text: '安靜休息 1 拍' },
+                                { id: '2', text: '安靜休息 2 拍' },
+                                { id: '4', text: '安靜休息 4 拍' },
+                                { id: '0.5', text: '休息半拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'half_rest',
+                            note: 'E4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🎩 坐在第三線上的黑色小禮帽是「二分休止符」，要安靜休息幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍（像一頂帽子）' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_quarter',
+                            note: 'C5',
+                            beats: 1.5,
+                            correctId: '1.5',
+                            tip: '⚡ 實心四分音符（1拍）＋小附點（+半拍）＝「附點四分音符」，共幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '1.5', text: '1.5 拍（一拍半）' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' }
+                            ]
+                        }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter_rest',
+                            note: 'A4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🤫 溫習：閃電形狀的「四分休止符」要停頓幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_half',
+                            note: 'D5',
+                            beats: 3,
+                            correctId: '3',
+                            tip: '⚡ 空心二分音符加上附點（2拍 + 1拍）總共是幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' },
+                                { id: '1.5', text: '1.5 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '⚡ 節奏過關！最後彈出屋頂上的高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 15,
+                name: '第 15 關：和聲魔法師 (C 大三和弦)',
+                targetRubies: 42,
+                moves: 10,
+                musicUnitTitle: 'Unit 15：鋼琴和弦基礎 (Do - Mi - Sol)',
+                musicDesc: '認識鋼琴伴奏最核心的「C 大三和弦」三個組成音與和聲結構！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'C4', label: 'Do', tip: '✨ C 大三和弦根音（第 1 音）：下加一線 Do (C4)！' },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '✨ C 大三和弦三音（第 2 音）：第一線 Mi (E4)！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '✨ C 大三和弦五音（第 3 音）：第二線 Sol (G4)，合起來就是 Do-Mi-Sol！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'chord_c',
+                            note: 'C4',
+                            beats: 2,
+                            correctId: 'CEG',
+                            tip: '✨ 看五線譜上三個疊在一起的音符，C 大三和弦是由哪三個音組成的？',
+                            options: [
+                                { id: 'CEG', text: 'Do - Mi - Sol (C-E-G)' },
+                                { id: 'DFA', text: 'Re - Fa - La (D-F-A)' },
+                                { id: 'EGB', text: 'Mi - Sol - Si (E-G-B)' },
+                                { id: 'FAC', text: 'Fa - La - Do (F-A-C)' }
+                            ]
+                        },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '✨ 彈出高音 Do (C5) 為 C 大三和弦加上璀璨高音！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '✨ 再往上彈出高音 Mi (E5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 16,
+                name: '第 16 關：最終交響曲魔王試煉',
+                targetRubies: 45,
+                moves: 11,
+                musicUnitTitle: 'Unit 16：全音域 C4~G5 視譜＋節奏大師總決賽',
+                musicDesc: '融合雙八度音域、卡農旋律、休止符與 C 大三和弦的終極畢業考驗！',
+                showKeyLabels: false,
+                lessons: [
+                    [
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '👑 終極考驗第 1 題：五線譜最頂端上加一間的高音 Sol (G5)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '👑 終極考驗第 2 題：第四條線的高音 Re (D5)！' },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '👑 終極考驗第 3 題：大跨度回到下加一線中央 Do (C4)！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'chord_c',
+                            note: 'C4',
+                            beats: 2,
+                            correctId: 'CEG',
+                            tip: '👑 終極和聲考驗：C 大三和弦由哪三個音疊加而成？',
+                            options: [
+                                { id: 'CEG', text: 'Do - Mi - Sol' },
+                                { id: 'GBD', text: 'Sol - Si - Re' },
+                                { id: 'ACE', text: 'La - Do - Mi' },
+                                { id: 'FAC', text: 'Fa - La - Do' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter_rest',
+                            note: 'G4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '👑 終極節奏考驗：閃電形狀的「四分休止符」代表停頓幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '👑 畢業榮耀之音：彈出最高音 Sol (G5)，成為 Ruby Rush 鋼琴大師！' }
+                    ]
+                ]
+            },
+            // ==================== 第 17 ～ 32 關：多調性視譜與進階節奏擴充關卡 ====================
+            {
+                stageNum: 17,
+                name: '第 17 關：G 大調森林小徑 (1 個升記號 #F)',
+                targetRubies: 46,
+                moves: 11,
+                musicUnitTitle: 'Unit 17：G 大調調號與導音 (F#)',
+                musicDesc: '認識五線譜第一線上方的升記號 #F，體驗 G 大調明亮色彩！',
+                showKeyLabels: true,
+                keySignature: 'G_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🌿 G 大調的主音在第二線 Sol (G4)！注意譜號旁多了一個升記號 #！' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🌿 G 大調的「升 Fa (#F5)」位於第五線，讓旋律更有向上推升的張力！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🌿 從升 Fa 往上解決到上加一間的高音 Sol (G5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🌿 G 大調屬音：第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🌿 G 大調三音：第三線 Si (B4)！' },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🌿 回到 G 大調主音：第二線 Sol (G4)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 18,
+                name: '第 18 關：G 大調節奏探險隊 (切分與三連音)',
+                targetRubies: 48,
+                moves: 11,
+                musicUnitTitle: 'Unit 18：G 大調節奏練習 (三連音與切分感)',
+                musicDesc: '在 G 大調中練習三連音（1拍3音）與切分節奏拍數辨識！',
+                showKeyLabels: false,
+                keySignature: 'G_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'G4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🎶 符桿上方有數字「3」的是「三連音」，平均在幾拍內彈完 3 個音？',
+                            options: [
+                                { id: '1', text: '1 拍內均勻彈 3 音' },
+                                { id: '2', text: '2 拍內彈 3 音' },
+                                { id: '3', text: '3 拍內彈 3 音' },
+                                { id: '4', text: '4 拍內彈 3 音' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'syncopation',
+                            note: 'D5',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🎶 短音（半拍）接長音（1拍）再接短音（半拍）的「切分節奏」，整組共幾拍？',
+                            options: [
+                                { id: '1', text: '共 1 拍' },
+                                { id: '1.5', text: '共 1.5 拍' },
+                                { id: '2', text: '共 2 拍（半+1+半）' },
+                                { id: '3', text: '共 3 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '🎶 節奏完成！彈出 G 大調主音 Sol (G4) 繼續前進！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'B4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🎶 溫習一下：三連音符號（上方標示 3）是將幾拍分成三等份？',
+                            options: [
+                                { id: '1', text: '1 拍分成三等份' },
+                                { id: '2', text: '2 拍分成三等份' },
+                                { id: '3', text: '3 拍分成三等份' },
+                                { id: '4', text: '4 拍分成三等份' }
+                            ]
+                        },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🎶 彈出第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🎶 彈出最高音 Sol (G5) 完成本輪練習！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 19,
+                name: '第 19 關：F 大調微風草原 (1 個降記號 bB)',
+                targetRubies: 50,
+                moves: 11,
+                musicUnitTitle: 'Unit 19：F 大調調號與降 Si (bB)',
+                musicDesc: '認識五線譜第三線上的降記號 b，感受 F 大調柔和溫暖的音色！',
+                showKeyLabels: true,
+                keySignature: 'F_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🍃 F 大調的主音在第一間 Fa (F4)！注意第三線出現降記號 b！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🍃 F 大調的「降 Si (bB4)」位於第三線，讓音階聽起來更柔和！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🍃 從第三線往上走到第三間：高音 Do (C5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'A4', label: 'La', tip: '🍃 F 大調三音：第二間 La (A4)！' },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🍃 回到 F 大調主音：第一間 Fa (F4)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🍃 彈出高音 Do (C5) 獲得補充步數！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 20,
+                name: '第 20 關：F 大調節奏圓舞曲 (3/4 拍感)',
+                targetRubies: 52,
+                moves: 11,
+                musicUnitTitle: 'Unit 20：三拍子圓舞曲節奏練習',
+                musicDesc: '練習附點二分音符（3拍）與八分音符組合，掌握圓舞曲律動！',
+                showKeyLabels: false,
+                keySignature: 'F_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_half',
+                            note: 'F4',
+                            beats: 3,
+                            correctId: '3',
+                            tip: '💃 圓舞曲常見的「附點二分音符」（2拍 + 1拍），一共要數幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍（1-2-3 圓舞曲）' },
+                                { id: '4', text: '4 拍' },
+                                { id: '1.5', text: '1.5 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'eighth_pair',
+                            note: 'A4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '💃 兩個手牽手的八分音符（半拍 + 半拍），合起來是幾拍？',
+                            options: [
+                                { id: '1', text: '合起來 1 拍' },
+                                { id: '2', text: '合起來 2 拍' },
+                                { id: '0.5', text: '合起來半拍' },
+                                { id: '3', text: '合起來 3 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '💃 彈出第一間 Fa (F4) 完成節奏練習！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_quarter',
+                            note: 'C5',
+                            beats: 1.5,
+                            correctId: '1.5',
+                            tip: '💃 「附點四分音符」（1拍 + 半拍）總共是幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '1.5', text: '1.5 拍（一拍半）' },
+                                { id: '2', text: '2 拍' },
+                                { id: '2.5', text: '2.5 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'A4', label: 'La', tip: '💃 彈出第二間 La (A4)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '💃 彈出第三間高音 Do (C5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 21,
+                name: '第 21 關：D 大調陽光谷地 (2 個升記號 #F, #C)',
+                targetRubies: 54,
+                moves: 12,
+                musicUnitTitle: 'Unit 21：D 大調雙升記號視譜 (F# 與 C#)',
+                musicDesc: '認識調號中有兩個升記號（#F、#C）的 D 大調，訓練高音區視譜！',
+                showKeyLabels: true,
+                keySignature: 'D_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '☀️ D 大調的主音在第四線高音 Re (D5)！譜號有兩個升記號 #F 與 #C！' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '☀️ D 大調的屬音在第二間 La (A4)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '☀️ 往上走到第四間：高音 Mi (E5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '☀️ 第五線高音 Fa (F5)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '☀️ 回到 D 大調主音：第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '☀️ 挑戰屋頂上的高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 22,
+                name: '第 22 關：D 大調節奏接力賽 (連音與休止)',
+                targetRubies: 56,
+                moves: 12,
+                musicUnitTitle: 'Unit 22：複合節奏與休止符組合',
+                musicDesc: '在 D 大調中挑戰休止符、三連音與切分節奏的綜合拍數判斷！',
+                showKeyLabels: false,
+                keySignature: 'D_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter_rest',
+                            note: 'D5',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '⚡ 閃電形狀的「四分休止符」代表安靜幾拍？',
+                            options: [
+                                { id: '1', text: '安靜 1 拍' },
+                                { id: '2', text: '安靜 2 拍' },
+                                { id: '3', text: '安靜 3 拍' },
+                                { id: '4', text: '安靜 4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'A4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '⚡ 標示「3」的三連音，總共佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '1.5', text: '1.5 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '⚡ 彈出第四線高音 Re (D5) 繼續闖關！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'syncopation',
+                            note: 'E5',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '⚡ 切分節奏（短-長-短）總共佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'A4', label: 'La', tip: '⚡ 彈出第二間 La (A4)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '⚡ 彈出第四間高音 Mi (E5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 23,
+                name: '第 23 關：降 B 大調星光湖畔 (2 個降記號 bB, bE)',
+                targetRubies: 58,
+                moves: 12,
+                musicUnitTitle: 'Unit 23：降 B 大調雙降記號視譜 (bB 與 bE)',
+                musicDesc: '認識調號中有兩個降記號（bB、bE）的降 B 大調，感受深邃抒情色彩！',
+                showKeyLabels: true,
+                keySignature: 'BB_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'B4', label: 'Si', tip: '湖 降 B 大調主音在第三線 Si (bB4)！譜號有兩個降記號 bB 與 bE！' },
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '湖 降 B 大調屬音：第一間 Fa (F4)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '湖 往上走到第四線：高音 Re (D5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '湖 第三間高音 Do (C5)！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '湖 回到第三線 Si (B4)！' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '湖 彈出第五線高音 Fa (F5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 24,
+                name: '第 24 關：降 B 大調節奏進行曲 (拍數精算)',
+                targetRubies: 60,
+                moves: 12,
+                musicUnitTitle: 'Unit 24：進階拍數與休止符綜合訓練',
+                musicDesc: '精準計算二分休止符、附點四分音符與三連音的拍數！',
+                showKeyLabels: false,
+                keySignature: 'BB_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'half_rest',
+                            note: 'B4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🎩 坐在第三線上的黑色小禮帽「二分休止符」，代表休息幾拍？',
+                            options: [
+                                { id: '1', text: '休息 1 拍' },
+                                { id: '2', text: '休息 2 拍' },
+                                { id: '3', text: '休息 3 拍' },
+                                { id: '4', text: '休息 4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_quarter',
+                            note: 'D5',
+                            beats: 1.5,
+                            correctId: '1.5',
+                            tip: '🎩 附點四分音符（1拍 + 半拍）是幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '1.5', text: '1.5 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🎩 彈出第三線 Si (B4) 完成本題！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_half',
+                            note: 'F4',
+                            beats: 3,
+                            correctId: '3',
+                            tip: '🎩 附點二分音符（2拍 + 1拍）總共是幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' },
+                                { id: '1', text: '1 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🎩 彈出第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🎩 彈出最高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 25,
+                name: '第 25 關：A 大調晨曦神殿 (3 個升記號)',
+                targetRubies: 62,
+                moves: 12,
+                musicUnitTitle: 'Unit 25：A 大調三升記號視譜 (#F, #C, #G)',
+                musicDesc: '認識具有三個升記號的 A 大調，練習精準辨識中高音域音符！',
+                showKeyLabels: false,
+                keySignature: 'A_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'A4', label: 'La', tip: '🌅 A 大調主音在第二間 La (A4)！調號共有三個升記號！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🌅 A 大調屬音：第四間高音 Mi (E5)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🌅 第三間高音 Do (C5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🌅 第五線高音 Fa (F5)！' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '🌅 回到第二間 La (A4)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🌅 挑戰屋頂上的高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 26,
+                name: '第 26 關：A 大調節奏狂想曲 (複拍子節奏)',
+                targetRubies: 64,
+                moves: 12,
+                musicUnitTitle: 'Unit 26：三連音、切分與全音符節奏挑戰',
+                musicDesc: '在 A 大調中快速切換不同節奏型態，考驗拍子穩定度！',
+                showKeyLabels: false,
+                keySignature: 'A_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'E5',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🎼 標示「3」的三連音，在幾拍內彈完？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'whole',
+                            note: 'A4',
+                            beats: 4,
+                            correctId: '4',
+                            tip: '🎼 沒有符幹的空心「全音符」共佔幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' },
+                                { id: '1', text: '1 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'A4', label: 'La', tip: '🎼 彈出第二間 La (A4) 繼續闖關！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'syncopation',
+                            note: 'C5',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🎼 切分節奏（短-長-短）總共幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '1.5', text: '1.5 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🎼 彈出第四間高音 Mi (E5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🎼 彈出最高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 27,
+                name: '第 27 關：降 E 大調幻境森林 (3 個降記號)',
+                targetRubies: 66,
+                moves: 13,
+                musicUnitTitle: 'Unit 27：降 E 大調三降記號視譜 (bB, bE, bA)',
+                musicDesc: '認識具有三個降記號的降 E 大調，體驗豐富的和聲與視譜跳躍！',
+                showKeyLabels: false,
+                keySignature: 'EB_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '✨ 降 E 大調主音在第一線 Mi (bE4)！譜號有三個降記號！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '✨ 降 E 大調屬音：第三線 Si (bB4)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '✨ 第四間高音 Mi (bE5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'G4', label: 'Sol', tip: '✨ 第二線 Sol (G4)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '✨ 第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '✨ 第五線高音 Fa (F5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 28,
+                name: '第 28 關：降 E 大調節奏大師課 (附點與休止)',
+                targetRubies: 68,
+                moves: 13,
+                musicUnitTitle: 'Unit 28：附點節奏與休止符精準辨識',
+                musicDesc: '在降 E 大調中練習附點二分音符、附點四分音符與四分休止符！',
+                showKeyLabels: false,
+                keySignature: 'EB_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_quarter',
+                            note: 'B4',
+                            beats: 1.5,
+                            correctId: '1.5',
+                            tip: '🎹 附點四分音符（1拍 + 半拍）等於幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '1.5', text: '1.5 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '2.5', text: '2.5 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'quarter_rest',
+                            note: 'G4',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🎹 四分休止符要安靜休息幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '🎹 彈出第一線 Mi (E4) 繼續前進！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'dotted_half',
+                            note: 'E5',
+                            beats: 3,
+                            correctId: '3',
+                            tip: '🎹 附點二分音符（2拍 + 1拍）共佔幾拍？',
+                            options: [
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' },
+                                { id: '1.5', text: '1.5 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🎹 彈出第三間高音 Do (C5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🎹 彈出最高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 29,
+                name: '第 29 關：E 大調曙光之塔 (4 個升記號)',
+                targetRubies: 70,
+                moves: 13,
+                musicUnitTitle: 'Unit 29：E 大調四升記號視譜 (#F, #C, #G, #D)',
+                musicDesc: '挑戰具有四個升記號的 E 大調，熟悉高音譜號多升降記號環境！',
+                showKeyLabels: false,
+                keySignature: 'E_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'E4', label: 'Mi', tip: '🗼 E 大調主音在第一線 Mi (E4)！譜號共有四個升記號！' },
+                        { type: 'note', note: 'B4', label: 'Si', tip: '🗼 E 大調屬音：第三線 Si (B4)！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🗼 第四間高音 Mi (E5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F5', label: '高音Fa', tip: '🗼 第五線高音 Fa (F5)！' },
+                        { type: 'note', note: 'A4', label: 'La', tip: '🗼 第二間 La (A4)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🗼 上加一間高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 30,
+                name: '第 30 關：E 大調節奏交響實驗室',
+                targetRubies: 72,
+                moves: 13,
+                musicUnitTitle: 'Unit 30：全節奏型態綜合測驗',
+                musicDesc: '整合三連音、切分音、附點音符與休止符，挑戰高難度節奏感！',
+                showKeyLabels: false,
+                keySignature: 'E_MAJOR',
+                lessons: [
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'syncopation',
+                            note: 'B4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🔬 切分節奏（半拍 + 1拍 + 半拍）總共幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '2.5', text: '2.5 拍' },
+                                { id: '3', text: '3 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'E5',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '🔬 三連音（1拍3音）總共佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🔬 彈出第四間高音 Mi (E5)！' }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'half_rest',
+                            note: 'G4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '🔬 二分休止符（第三線小黑帽）休息幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🔬 彈出第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🔬 彈出最高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 31,
+                name: '第 31 關：降 A 大調極光殿堂 (4 個降記號)',
+                targetRubies: 75,
+                moves: 14,
+                musicUnitTitle: 'Unit 31：降 A 大調四降記號視譜 (bB, bE, bA, bD)',
+                musicDesc: '探索降 A 大調四個降記號的豐富和聲與跨八度視譜！',
+                showKeyLabels: false,
+                keySignature: 'AB_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'A4', label: 'La', tip: '🌌 降 A 大調主音在第二間 La (bA4)！譜號共有四個降記號！' },
+                        { type: 'note', note: 'E5', label: '高音Mi', tip: '🌌 降 A 大調屬音：第四間高音 Mi (bE5)！' },
+                        { type: 'note', note: 'C5', label: '高音Do', tip: '🌌 第三間高音 Do (C5)！' }
+                    ],
+                    [
+                        { type: 'note', note: 'F4', label: 'Fa', tip: '🌌 第一間 Fa (F4)！' },
+                        { type: 'note', note: 'D5', label: '高音Re', tip: '🌌 第四線高音 Re (D5)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '🌌 上加一間高音 Sol (G5)！' }
+                    ]
+                ]
+            },
+            {
+                stageNum: 32,
+                name: '第 32 關：全球鋼琴大師終極殿堂 (全調性與節奏制霸)',
+                targetRubies: 80,
+                moves: 14,
+                musicUnitTitle: 'Unit 32：全調性視譜、和弦與多層節奏終極大考驗',
+                musicDesc: '集結多調性調號、三和弦、三連音與切分節奏的 32 關終極榮耀關卡！',
+                showKeyLabels: false,
+                keySignature: 'G_MAJOR',
+                lessons: [
+                    [
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '👑 32 關終極榮耀第 1 題：上加一間高音 Sol (G5)！' },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'triplet',
+                            note: 'D5',
+                            beats: 1,
+                            correctId: '1',
+                            tip: '👑 32 關終極節奏第 2 題：標示「3」的三連音佔幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        },
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'syncopation',
+                            note: 'B4',
+                            beats: 2,
+                            correctId: '2',
+                            tip: '👑 32 關終極節奏第 3 題：切分節奏（半拍+1拍+半拍）共幾拍？',
+                            options: [
+                                { id: '1', text: '1 拍' },
+                                { id: '2', text: '2 拍' },
+                                { id: '3', text: '3 拍' },
+                                { id: '4', text: '4 拍' }
+                            ]
+                        }
+                    ],
+                    [
+                        {
+                            type: 'rhythm',
+                            rhythmKind: 'chord_c',
+                            note: 'C4',
+                            beats: 2,
+                            correctId: 'CEG',
+                            tip: '👑 32 關終極和聲考驗：C 大三和弦是由哪三個音組成的？',
+                            options: [
+                                { id: 'CEG', text: 'Do - Mi - Sol' },
+                                { id: 'GBD', text: 'Sol - Si - Re' },
+                                { id: 'ACE', text: 'La - Do - Mi' },
+                                { id: 'FAC', text: 'Fa - La - Do' }
+                            ]
+                        },
+                        { type: 'note', note: 'C4', label: 'Do', tip: '👑 回到下加一線中央 Do (C4)！' },
+                        { type: 'note', note: 'G5', label: '高音Sol', tip: '👑 最後一音：彈出最高音 Sol (G5)，正式榮登 Ruby Rush 32 關鋼琴大師！' }
+                    ]
+                ]
+            }
+        ];
+
+        const NOTE_STAFF_POS = {
+            'C4': { y: 92, ledgerLine: true },
+            'D4': { y: 85, ledgerLine: false },
+            'E4': { y: 78, ledgerLine: false },
+            'F4': { y: 71, ledgerLine: false },
+            'G4': { y: 64, ledgerLine: false },
+            'A4': { y: 57, ledgerLine: false },
+            'B4': { y: 50, ledgerLine: false },
+            'C5': { y: 43, ledgerLine: false },
+            'D5': { y: 36, ledgerLine: false },
+            'E5': { y: 29, ledgerLine: false },
+            'F5': { y: 22, ledgerLine: false },
+            'G5': { y: 15, ledgerLine: false }
+        };
+
+        const NOTE_CHINESE_NAMES = {
+            'C4': 'Do (C4)', 'D4': 'Re (D4)', 'E4': 'Mi (E4)', 'F4': 'Fa (F4)',
+            'G4': 'Sol (G4)', 'A4': 'La (A4)', 'B4': 'Si (B4)', 'C5': '高音Do (C5)',
+            'D5': '高音Re (D5)', 'E5': '高音Mi (E5)', 'F5': '高音Fa (F5)', 'G5': '高音Sol (G5)'
+        };
+
+        const GEM_TYPES = [
+            {
+                id: 0,
+                name: 'Ruby Fox',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <circle cx="50" cy="54" r="36" fill="#e11d48" stroke="#fda4af" stroke-width="3"/>
+                        <polygon points="22,36 16,10 42,24" fill="#be123c" stroke="#fda4af" stroke-width="2.5" stroke-linejoin="round"/>
+                        <polygon points="78,36 84,10 58,24" fill="#be123c" stroke="#fda4af" stroke-width="2.5" stroke-linejoin="round"/>
+                        <path d="M16,54 Q30,86 50,88 Q70,86 84,54 Q66,64 50,54 Q34,64 16,54 Z" fill="#fff1f2"/>
+                        <circle cx="36" cy="48" r="5" fill="#1e1b4b"/>
+                        <circle cx="38" cy="46" r="1.8" fill="#ffffff"/>
+                        <circle cx="64" cy="48" r="5" fill="#1e1b4b"/>
+                        <circle cx="66" cy="46" r="1.8" fill="#ffffff"/>
+                        <ellipse cx="50" cy="64" rx="5.5" ry="4" fill="#1e1b4b"/>
+                      </svg>`
+            },
+            {
+                id: 1,
+                name: 'Blue Penguin',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <circle cx="50" cy="52" r="38" fill="#0284c7" stroke="#bae6fd" stroke-width="3"/>
+                        <ellipse cx="50" cy="58" rx="26" ry="28" fill="#f0f9ff"/>
+                        <circle cx="37" cy="44" r="5" fill="#0f172a"/>
+                        <circle cx="38.5" cy="42.5" r="1.8" fill="#ffffff"/>
+                        <circle cx="63" cy="44" r="5" fill="#0f172a"/>
+                        <circle cx="64.5" cy="42.5" r="1.8" fill="#ffffff"/>
+                        <polygon points="42,52 58,52 50,63" fill="#f59e0b" stroke="#d97706" stroke-width="1.5" stroke-linejoin="round"/>
+                      </svg>`
+            },
+            {
+                id: 2,
+                name: 'Emerald Frog',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <circle cx="32" cy="26" r="13" fill="#10b981" stroke="#a7f3d0" stroke-width="3"/>
+                        <circle cx="68" cy="26" r="13" fill="#10b981" stroke="#a7f3d0" stroke-width="3"/>
+                        <ellipse cx="50" cy="56" rx="40" ry="33" fill="#10b981" stroke="#a7f3d0" stroke-width="3"/>
+                        <circle cx="32" cy="26" r="7" fill="#ffffff"/>
+                        <circle cx="32" cy="26" r="3.5" fill="#064e3b"/>
+                        <circle cx="68" cy="26" r="7" fill="#ffffff"/>
+                        <circle cx="68" cy="26" r="3.5" fill="#064e3b"/>
+                        <circle cx="28" cy="54" r="5" fill="#f43f5e" opacity="0.5"/>
+                        <circle cx="72" cy="54" r="5" fill="#f43f5e" opacity="0.5"/>
+                        <path d="M36,58 Q50,70 64,58" fill="none" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+                      </svg>`
+            },
+            {
+                id: 3,
+                name: 'Sunny Chick',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <path d="M44,18 Q50,6 56,18" fill="none" stroke="#fef08a" stroke-width="4" stroke-linecap="round"/>
+                        <circle cx="50" cy="54" r="37" fill="#f59e0b" stroke="#fef08a" stroke-width="3"/>
+                        <circle cx="50" cy="56" r="31" fill="#facc15"/>
+                        <circle cx="36" cy="48" r="4.8" fill="#422006"/>
+                        <circle cx="37.5" cy="46.5" r="1.6" fill="#ffffff"/>
+                        <circle cx="64" cy="48" r="4.8" fill="#422006"/>
+                        <circle cx="65.5" cy="46.5" r="1.6" fill="#ffffff"/>
+                        <ellipse cx="50" cy="57" rx="7" ry="5" fill="#ea580c"/>
+                      </svg>`
+            },
+            {
+                id: 4,
+                name: 'Amethyst Owl',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <polygon points="22,28 24,12 40,22" fill="#7e22ce" stroke="#e9d5ff" stroke-width="2.5"/>
+                        <polygon points="78,28 76,12 60,22" fill="#7e22ce" stroke="#e9d5ff" stroke-width="2.5"/>
+                        <circle cx="50" cy="54" r="37" fill="#9333ea" stroke="#e9d5ff" stroke-width="3"/>
+                        <circle cx="36" cy="48" r="12" fill="#f3e8ff"/>
+                        <circle cx="64" cy="48" r="12" fill="#f3e8ff"/>
+                        <circle cx="36" cy="48" r="5.5" fill="#3b0764"/>
+                        <circle cx="64" cy="48" r="5.5" fill="#3b0764"/>
+                        <polygon points="46,56 54,56 50,65" fill="#fbbf24"/>
+                      </svg>`
+            },
+            {
+                id: 5,
+                name: 'Snow Bunny',
+                svg: `<svg viewBox="0 0 100 100" class="gem-svg pointer-events-none">
+                        <ellipse cx="36" cy="24" rx="8" ry="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2.5"/>
+                        <ellipse cx="36" cy="24" rx="4" ry="12" fill="#fbcfe8"/>
+                        <ellipse cx="64" cy="24" rx="8" ry="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2.5"/>
+                        <ellipse cx="64" cy="24" rx="4" ry="12" fill="#fbcfe8"/>
+                        <circle cx="50" cy="60" r="33" fill="#f8fafc" stroke="#cbd5e1" stroke-width="3"/>
+                        <circle cx="38" cy="54" r="4.5" fill="#1e293b"/>
+                        <circle cx="62" cy="54" r="4.5" fill="#1e293b"/>
+                        <circle cx="30" cy="62" r="4.5" fill="#f472b6" opacity="0.55"/>
+                        <circle cx="70" cy="62" r="4.5" fill="#f472b6" opacity="0.55"/>
+                        <polygon points="46,62 54,62 50,67" fill="#f43f5e"/>
+                      </svg>`
+            }
+        ];
+
+        window.unlockedStageNum = Number(localStorage.getItem('ruby_rush_unlocked_stage')) || 1;
+        let currentStage = STAGES_DATA[0];
+        let lessonCycleIndex = 0;
+        let isMusicPassMode = false;
+        let board = [];
+        let selectedCell = null;
+        let isProcessing = false;
+        let score = 0;
+        let rubiesCollected = 0;
+        let movesLeft = 7;
+        let stepsSinceLastLesson = 0;
+        let rushEnergy = 0;
+        let comboCount = 0;
+
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let dragStartCell = null;
+        let isDragging = false;
+        let hasSwappedByDrag = false;
+
+        let audioCtx = null;
+        let masterGain = null;
+        let compressorNode = null;
+        let isAudioUnlocked = false;
+        let bgmInterval = null;
+        let isBgmPlaying = false;
+        let bgmVolumeScale = 1.0;
+
+        const NOTE_FREQS = {
+            'C3': 130.81, 'F3': 174.61, 'G3': 196.00,
+            'C4': 261.63, 'D4': 293.66, 'E4': 329.63, 'F4': 349.23,
+            'G4': 392.00, 'A4': 440.00, 'B4': 493.88, 'C5': 523.25,
+            'D5': 587.33, 'E5': 659.25, 'F5': 698.46, 'G5': 783.99
+        };
+        const COMBO_NOTES = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5', 'E5'];
+
+        // =================================================================
+        // 🎙️ iPad / 手機麥克風真實鋼琴音高即時辨識引擎 (Autocorrelation)
+        // =================================================================
+        let pianoInputMode = 'touch'; // 'touch' 或 'mic'
+        let micStream = null;
+        let micAnalyser = null;
+        let micSourceNode = null;
+        let micRafId = null;
+        let lastDetectedNote = null;
+        let noteHoldFrames = 0;
+        let micCooldownUntil = 0;
+        const REQUIRED_HOLD_FRAMES = 14; // 約 0.23 秒穩定音高才確認，避免雜音誤觸
+
+        function switchKeyboardOctave(range) {
+            const lowEl = document.getElementById('pianoKeyboardLow');
+            const highEl = document.getElementById('pianoKeyboardHigh');
+            const lowBtn = document.getElementById('octaveLowBtn');
+            const highBtn = document.getElementById('octaveHighBtn');
+
+            if (range === 'high') {
+                lowEl.classList.add('hidden');
+                lowEl.classList.remove('grid');
+                highEl.classList.remove('hidden');
+                highEl.classList.add('grid');
+                highBtn.className = 'px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] transition';
+                lowBtn.className = 'px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 font-bold text-[10px] transition';
+            } else {
+                highEl.classList.add('hidden');
+                highEl.classList.remove('grid');
+                lowEl.classList.remove('hidden');
+                lowEl.classList.add('grid');
+                lowBtn.className = 'px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] transition';
+                highBtn.className = 'px-2 py-0.5 rounded-lg bg-white/10 text-slate-300 font-bold text-[10px] transition';
+            }
+        }
+
+        async function setPianoInputMode(mode) {
+            const touchBtn = document.getElementById('modeTouchBtn');
+            const micBtn = document.getElementById('modeMicBtn');
+            const monitorEl = document.getElementById('micPitchMonitor');
+
+            if (mode === 'mic') {
+                const started = await startRealPianoMicListener();
+                if (!started) return;
+                pianoInputMode = 'mic';
+                micBtn.className = 'flex-1 py-1.5 px-2 rounded-xl bg-cyan-400 text-slate-950 font-black text-[11px] transition flex items-center justify-center gap-1 shadow';
+                touchBtn.className = 'flex-1 py-1.5 px-2 rounded-xl bg-transparent hover:bg-white/10 text-slate-300 font-bold text-[11px] transition flex items-center justify-center gap-1';
+                monitorEl.classList.remove('hidden');
+                // 開啟收音時自動降低背景配樂音量，避免 iPad 喇叭干擾麥克風收音
+                bgmVolumeScale = 0.05;
+            } else {
+                stopRealPianoMicListener();
+                pianoInputMode = 'touch';
+                touchBtn.className = 'flex-1 py-1.5 px-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-[11px] transition flex items-center justify-center gap-1 shadow';
+                micBtn.className = 'flex-1 py-1.5 px-2 rounded-xl bg-transparent hover:bg-white/10 text-slate-300 font-bold text-[11px] transition flex items-center justify-center gap-1';
+                monitorEl.classList.add('hidden');
+                bgmVolumeScale = 0.25;
+            }
+        }
+
+        async function startRealPianoMicListener() {
+            const ctx = unlockAndGetAudioCtx();
+            if (!ctx) return false;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-rose-400 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = '⚠️ 目前瀏覽器不支援麥克風收音，請改用 Safari 或 Chrome！';
+                return false;
+            }
+
+            try {
+                if (!micStream) {
+                    micStream = await navigator.mediaDevices.getUserMedia({
+                        audio: {
+                            echoCancellation: false,
+                            noiseSuppression: false,
+                            autoGainControl: false
+                        }
+                    });
+                }
+                if (!micAnalyser) {
+                    micSourceNode = ctx.createMediaStreamSource(micStream);
+                    micAnalyser = ctx.createAnalyser();
+                    micAnalyser.fftSize = 2048;
+                    micSourceNode.connect(micAnalyser);
+                }
+
+                lastDetectedNote = null;
+                noteHoldFrames = 0;
+                if (!micRafId) {
+                    detectPianoPitchLoop();
+                }
+                return true;
+            } catch (err) {
+                console.error('麥克風權限開啟失敗:', err);
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-rose-400 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = '⚠️ 請在 iPad 設定中允許瀏覽器使用「麥克風」權限！';
+                return false;
+            }
+        }
+
+        function stopRealPianoMicListener() {
+            if (micRafId) {
+                cancelAnimationFrame(micRafId);
+                micRafId = null;
+            }
+            if (micStream) {
+                micStream.getTracks().forEach(track => track.stop());
+                micStream = null;
+            }
+            if (micSourceNode) {
+                try { micSourceNode.disconnect(); } catch (e) {}
+                micSourceNode = null;
+            }
+            micAnalyser = null;
+            lastDetectedNote = null;
+            noteHoldFrames = 0;
+        }
+
+        // 自相關演算法（Autocorrelation）：精準計算真實鋼琴基頻 Hz
+        function autoCorrelatePitch(buf, sampleRate) {
+            const SIZE = buf.length;
+            let rms = 0;
+            for (let i = 0; i < SIZE; i++) {
+                const val = buf[i];
+                rms += val * val;
+            }
+            rms = Math.sqrt(rms / SIZE);
+            // 過濾環境底噪（音量太小視為無聲）
+            if (rms < 0.018) return { freq: -1, rms };
+
+            let r1 = 0, r2 = SIZE - 1;
+            const thres = 0.2;
+            for (let i = 0; i < SIZE / 2; i++) {
+                if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+            }
+            for (let i = 1; i < SIZE / 2; i++) {
+                if (Math.abs(buf[SIZE - i]) < thres) { r2 = SIZE - i; break; }
+            }
+
+            const trimmed = buf.slice(r1, r2);
+            const len = trimmed.length;
+            const c = new Array(len).fill(0);
+            for (let i = 0; i < len; i++) {
+                for (let j = 0; j < len - i; j++) {
+                    c[i] = c[i] + trimmed[j] * trimmed[j + i];
+                }
+            }
+
+            let d = 0;
+            while (d < len - 1 && c[d] > c[d + 1]) d++;
+            let maxval = -1, maxpos = -1;
+            for (let i = d; i < len; i++) {
+                if (c[i] > maxval) {
+                    maxval = c[i];
+                    maxpos = i;
+                }
+            }
+            if (maxpos <= 0) return { freq: -1, rms };
+
+            let T0 = maxpos;
+            const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+            if (x1 !== undefined && x3 !== undefined) {
+                const a = (x1 + x3 - 2 * x2) / 2;
+                const b = (x3 - x1) / 2;
+                if (a) T0 = T0 - b / (2 * a);
+            }
+
+            return { freq: sampleRate / T0, rms };
+        }
+
+        function mapFrequencyToClosestNote(freq) {
+            if (freq < 235 || freq > 840) return null; // 專注在鋼琴中央 C4 (261.6Hz) ~ G5 (784Hz)
+            let closestNote = null;
+            let minCentsDiff = Infinity;
+
+            const candidateNotes = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5', 'E5', 'F5', 'G5'];
+            for (const noteName of candidateNotes) {
+                const targetFreq = NOTE_FREQS[noteName];
+                const centsDiff = Math.abs(1200 * Math.log2(freq / targetFreq));
+                if (centsDiff < minCentsDiff) {
+                    minCentsDiff = centsDiff;
+                    closestNote = noteName;
+                }
+            }
+            // 容許 ±45 音分誤差（一般家用傳統鋼琴微走音也能精準辨識）
+            return minCentsDiff <= 45 ? closestNote : null;
+        }
+
+        function detectPianoPitchLoop() {
+            if (pianoInputMode !== 'mic' || !micAnalyser || !audioCtx) return;
+
+            const modal = document.getElementById('learningModal');
+            if (modal.classList.contains('hidden')) {
+                micRafId = requestAnimationFrame(detectPianoPitchLoop);
+                return;
+            }
+
+            const buffer = new Float32Array(micAnalyser.fftSize);
+            micAnalyser.getFloatTimeDomainData(buffer);
+            const { freq, rms } = autoCorrelatePitch(buffer, audioCtx.sampleRate);
+
+            const volPct = Math.min(100, Math.round(rms * 650));
+            const volBar = document.getElementById('micVolumeBar');
+            const badgeEl = document.getElementById('detectedPitchBadge');
+            const holdEl = document.getElementById('pitchHoldText');
+            if (volBar) volBar.style.width = `${volPct}%`;
+
+            const now = Date.now();
+            if (now < micCooldownUntil) {
+                micRafId = requestAnimationFrame(detectPianoPitchLoop);
+                return;
+            }
+
+            const detectedNote = freq > 0 ? mapFrequencyToClosestNote(freq) : null;
+            if (detectedNote) {
+                badgeEl.textContent = `聽到：${NOTE_CHINESE_NAMES[detectedNote] || detectedNote}`;
+                if (detectedNote === lastDetectedNote) {
+                    noteHoldFrames++;
+                    const pct = Math.min(100, Math.round((noteHoldFrames / REQUIRED_HOLD_FRAMES) * 100));
+                    holdEl.textContent = `確認中 ${pct}%`;
+
+                    if (noteHoldFrames >= REQUIRED_HOLD_FRAMES) {
+                        noteHoldFrames = 0;
+                        lastDetectedNote = null;
+                        holdEl.textContent = '';
+                        micCooldownUntil = now + 900; // 答對或判定後冷卻 0.9 秒避免重複連發
+
+                        // 觸發對應琴鍵視覺亮起並送出作答
+                        const activeKeyBtn = document.querySelector(`#pianoKeyboardWrapper button[data-note="${detectedNote}"]:not(.hidden)`);
+                        const shortLabel = (NOTE_CHINESE_NAMES[detectedNote] || detectedNote).split(' ')[0];
+                        pressStaffPianoKey(detectedNote, shortLabel, activeKeyBtn, true);
+                    }
+                } else {
+                    lastDetectedNote = detectedNote;
+                    noteHoldFrames = 1;
+                }
+            } else {
+                noteHoldFrames = Math.max(0, noteHoldFrames - 1);
+                if (noteHoldFrames === 0) {
+                    lastDetectedNote = null;
+                    if (badgeEl) badgeEl.textContent = '等待琴聲中';
+                    if (holdEl) holdEl.textContent = '';
+                }
+            }
+
+            micRafId = requestAnimationFrame(detectPianoPitchLoop);
+        }
+
+        function unlockAndGetAudioCtx() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextClass) return null;
+                audioCtx = new AudioContextClass();
+
+                compressorNode = audioCtx.createDynamicsCompressor();
+                compressorNode.threshold.setValueAtTime(-16, audioCtx.currentTime);
+                compressorNode.knee.setValueAtTime(12, audioCtx.currentTime);
+                compressorNode.ratio.setValueAtTime(4, audioCtx.currentTime);
+                compressorNode.attack.setValueAtTime(0.005, audioCtx.currentTime);
+                compressorNode.release.setValueAtTime(0.15, audioCtx.currentTime);
+
+                masterGain = audioCtx.createGain();
+                masterGain.gain.setValueAtTime(1.35, audioCtx.currentTime);
+                masterGain.connect(compressorNode);
+                compressorNode.connect(audioCtx.destination);
+            }
+
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().then(() => {
+                    if (!isAudioUnlocked && audioCtx.state === 'running') {
+                        try {
+                            const buffer = audioCtx.createBuffer(1, 1, 22050);
+                            const source = audioCtx.createBufferSource();
+                            source.buffer = buffer;
+                            source.connect(audioCtx.destination);
+                            source.start(0);
+                            isAudioUnlocked = true;
+                        } catch (e) {}
+                    }
+                }).catch(() => {});
+            } else if (!isAudioUnlocked && audioCtx.state === 'running') {
+                try {
+                    const buffer = audioCtx.createBuffer(1, 1, 22050);
+                    const source = audioCtx.createBufferSource();
+                    source.buffer = buffer;
+                    source.connect(audioCtx.destination);
+                    source.start(0);
+                    isAudioUnlocked = true;
+                } catch (e) {}
+            }
+            return audioCtx;
+        }
+
+        function playRealPianoNote(note, duration = 0.9, volume = 1.0) {
+            const ctx = unlockAndGetAudioCtx();
+            if (!ctx) return;
+            const freq = NOTE_FREQS[note] || 261.63;
+            const now = ctx.currentTime;
+
+            const noteMix = ctx.createGain();
+            noteMix.gain.setValueAtTime(0.0001, now);
+            noteMix.gain.linearRampToValueAtTime(volume, now + 0.008);
+            noteMix.gain.exponentialRampToValueAtTime(volume * 0.55, now + 0.14);
+            noteMix.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+            noteMix.connect(masterGain);
+
+            const osc1 = ctx.createOscillator();
+            const g1 = ctx.createGain();
+            osc1.type = 'triangle';
+            osc1.frequency.setValueAtTime(freq, now);
+            g1.gain.value = 0.85;
+            osc1.connect(g1);
+            g1.connect(noteMix);
+
+            const osc2 = ctx.createOscillator();
+            const g2 = ctx.createGain();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(freq * 2, now);
+            g2.gain.setValueAtTime(0.45, now);
+            g2.gain.exponentialRampToValueAtTime(0.03, now + duration * 0.65);
+            osc2.connect(g2);
+            g2.connect(noteMix);
+
+            const osc3 = ctx.createOscillator();
+            const g3 = ctx.createGain();
+            osc3.type = 'sine';
+            osc3.frequency.setValueAtTime(freq * 3, now);
+            g3.gain.setValueAtTime(0.25, now);
+            g3.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc3.connect(g3);
+            g3.connect(noteMix);
+
+            osc1.start(now);
+            osc2.start(now);
+            osc3.start(now);
+            osc1.stop(now + duration + 0.05);
+            osc2.stop(now + duration + 0.05);
+            osc3.stop(now + 0.16);
+        }
+
+        function playMetronomeClick(accent = false) {
+            const ctx = unlockAndGetAudioCtx();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(accent ? 1200 : 880, now);
+            gain.gain.setValueAtTime(0.75, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            osc.connect(gain);
+            gain.connect(masterGain);
+            osc.start(now);
+            osc.stop(now + 0.07);
+        }
+
+        function playRhythmDemonstration(q) {
+            const beatIntervalMs = 520;
+            if (q.rhythmKind === 'eighth_pair') {
+                playRealPianoNote(q.note, 0.35, 1.0);
+                playMetronomeClick(true);
+                setTimeout(() => playRealPianoNote(q.note, 0.35, 1.0), beatIntervalMs / 2);
+            } else {
+                const totalBeats = q.beats || 1;
+                playRealPianoNote(q.note, (totalBeats * beatIntervalMs) / 1000, 1.0);
+                for (let b = 0; b < totalBeats; b++) {
+                    setTimeout(() => playMetronomeClick(b === 0), b * beatIntervalMs);
+                }
+            }
+        }
+
+        function playPianoOctaveDemo() {
+            unlockAndGetAudioCtx();
+            ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'].forEach((n, idx) => {
+                setTimeout(() => playRealPianoNote(n, 0.55, 1.0), idx * 180);
+            });
+        }
+
+        // 監聽任何點擊或觸碰事件（含 touchstart 與 pointerdown）即時解鎖 iPad 音訊並自動啟動背景音樂
+        function handleFirstUserGesture() {
+            const ctx = unlockAndGetAudioCtx();
+            const startAudio = () => {
+                if (!isBgmPlaying) {
+                    toggleBGM(true);
+                }
+                playRealPianoNote('C5', 0.35, 0.65);
+            };
+            if (ctx && ctx.state === 'suspended') {
+                ctx.resume().then(startAudio).catch(startAudio);
+            } else {
+                startAudio();
+            }
+        }
+        document.addEventListener('touchstart', handleFirstUserGesture, { once: true, passive: true });
+        document.addEventListener('pointerdown', handleFirstUserGesture, { once: true });
+
+        function playMatchSound(combo) {
+            playRealPianoNote(COMBO_NOTES[Math.min(combo - 1, COMBO_NOTES.length - 1)], 0.45, 0.95);
+        }
+
+        function playSwapSound() {
+            playRealPianoNote('G4', 0.18, 0.75);
+        }
+
+        function toggleBGM(forcePlay = false) {
+            unlockAndGetAudioCtx();
+            const btnIcon = document.getElementById('bgmIcon');
+            const btnText = document.getElementById('bgmText');
+
+            if (isBgmPlaying && !forcePlay) {
+                if (bgmInterval) {
+                    clearInterval(bgmInterval);
+                    bgmInterval = null;
+                }
+                isBgmPlaying = false;
+                btnIcon.textContent = '🔇';
+                btnText.textContent = '開啟最大音量';
+            } else {
+                isBgmPlaying = true;
+                btnIcon.textContent = '🔊';
+                btnText.textContent = '最大音量配樂中';
+
+                if (!bgmInterval) {
+                    const melodySteps = [
+                        { m: 'E4', b: 'C3' }, { m: 'G4', b: null }, { m: 'C5', b: 'G3' }, { m: 'G4', b: null },
+                        { m: 'A4', b: 'F3' }, { m: 'C5', b: null }, { m: 'A4', b: 'F3' }, { m: 'G4', b: null },
+                        { m: 'F4', b: 'G3' }, { m: 'A4', b: null }, { m: 'G4', b: 'G3' }, { m: 'F4', b: null },
+                        { m: 'E4', b: 'C3' }, { m: 'D4', b: null }, { m: 'C4', b: 'G3' }, { m: null, b: null }
+                    ];
+                    let stepIdx = 0;
+                    bgmInterval = setInterval(() => {
+                        if (!isBgmPlaying) return;
+                        const s = melodySteps[stepIdx % melodySteps.length];
+                        if (s.m) playRealPianoNote(s.m, 0.45, 0.45 * bgmVolumeScale);
+                        if (s.b) playRealPianoNote(s.b, 0.65, 0.48 * bgmVolumeScale);
+                        stepIdx++;
+                    }, 340);
+                }
+            }
+        }
+
+        document.getElementById('bgmToggleBtn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleBGM(false);
+        });
+
+        document.addEventListener('pause', () => {
+            if (isBgmPlaying && bgmInterval) {
+                clearInterval(bgmInterval);
+                bgmInterval = null;
+            }
+        }, false);
+
+        document.addEventListener('resume', () => {
+            if (isBgmPlaying && !bgmInterval) {
+                toggleBGM(true);
+            }
+        }, false);
+
+        function openPlayerProfileModal() {
+            const modal = document.getElementById('playerProfileModal');
+            const isLogged = window.CloudSync && window.CloudSync.isLoggedIn;
+            document.getElementById('inputPlayerName').value = isLogged ? (window.CloudSync.playerName || '') : '';
+            document.getElementById('inputPlayerEmail').value = isLogged ? (window.CloudSync.playerEmail || '') : '';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closePlayerProfileModal() {
+            const modal = document.getElementById('playerProfileModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function savePlayerProfileAndSync() {
+            const newName = document.getElementById('inputPlayerName').value;
+            const newEmail = document.getElementById('inputPlayerEmail').value;
+            if (window.CloudSync && window.CloudSync.updateProfile) {
+                await window.CloudSync.updateProfile(newName, newEmail);
+            }
+            if (typeof window.updatePlayerHeaderUI === 'function') {
+                window.updatePlayerHeaderUI();
+            }
+            closePlayerProfileModal();
+            showComboBanner('✅ 已登入並同步 Google 競賽資料！');
+        }
+
+        async function logoutPlayerProfile() {
+            if (window.CloudSync && window.CloudSync.logoutProfile) {
+                await window.CloudSync.logoutProfile();
+            } else if (window.CloudSync) {
+                window.CloudSync.isLoggedIn = false;
+                window.CloudSync.playerName = '訪客鋼琴家（免登入暢玩）';
+                window.CloudSync.playerEmail = '';
+            }
+            if (typeof window.updatePlayerHeaderUI === 'function') {
+                window.updatePlayerHeaderUI();
+            }
+            closePlayerProfileModal();
+            showComboBanner('🚪 已登出，切換回免登入訪客模式！');
+        }
+
+        window.renderWorldMap = function renderWorldMap() {
+            const container = document.getElementById('worldMapNodes');
+            if (!container) return;
+            const totalScore = (window.CloudSync && window.CloudSync.totalScore) || 0;
+            document.getElementById('mapProgressText').textContent = `第 ${window.unlockedStageNum} / ${STAGES_DATA.length} 關 (${totalScore}分)`;
+            container.innerHTML = '';
+
+            STAGES_DATA.forEach((stage, idx) => {
+                const isUnlocked = stage.stageNum <= window.unlockedStageNum;
+                const isCurrent = stage.stageNum === window.unlockedStageNum;
+                const isCleared = stage.stageNum < window.unlockedStageNum;
+
+                const offsetClass = idx % 2 === 0 ? 'mr-auto' : 'ml-auto';
+                const cardStyle = isUnlocked
+                    ? (isCurrent
+                        ? 'bg-gradient-to-r from-rose-600/80 to-amber-600/80 border-amber-300 shadow-lg shadow-rose-500/30 current-stage-node cursor-pointer'
+                        : 'bg-emerald-900/50 border-emerald-400/50 hover:bg-emerald-800/60 cursor-pointer')
+                    : 'bg-white/5 border-white/10 opacity-50 cursor-not-allowed';
+
+                const badgeText = isCleared ? '✅ 已通關' : (isCurrent ? '🔥 目前挑戰' : '🔒 未解鎖');
+
+                const nodeEl = document.createElement('div');
+                nodeEl.className = `w-[92%] ${offsetClass} p-3 rounded-2xl border-2 transition shrink-0 ${cardStyle}`;
+                nodeEl.innerHTML = `
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-black text-white">${stage.name}</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 text-amber-200">${badgeText}</span>
+                    </div>
+                    <div class="text-[11px] text-rose-100/90 font-bold">🎼 ${stage.musicUnitTitle}</div>
+                    <div class="text-[10px] text-white/75 mt-0.5">${stage.musicDesc}</div>
+                `;
+
+                if (isUnlocked) {
+                    nodeEl.addEventListener('click', () => startStage(stage.stageNum));
+                }
+                container.appendChild(nodeEl);
+            });
+        };
+
+        function startStage(stageNum) {
+            unlockAndGetAudioCtx();
+            if (!isBgmPlaying) {
+                toggleBGM(true);
+            }
+            const found = STAGES_DATA.find(s => s.stageNum === stageNum) || STAGES_DATA[0];
+            currentStage = found;
+            lessonCycleIndex = 0;
+            isMusicPassMode = false;
+            score = 0;
+            rubiesCollected = 0;
+            movesLeft = currentStage.moves;
+            stepsSinceLastLesson = 0;
+            rushEnergy = 0;
+            comboCount = 0;
+            selectedCell = null;
+            isProcessing = false;
+
+            document.getElementById('stageTitleBadge').textContent = currentStage.name;
+            document.getElementById('stageMusicTopicBadge').textContent = `🎼 ${currentStage.musicUnitTitle}`;
+
+            document.getElementById('worldMapScreen').classList.add('hidden');
+            document.getElementById('endGameModal').classList.add('hidden');
+            document.getElementById('endGameModal').classList.remove('flex');
+
+            const playScreen = document.getElementById('gamePlayScreen');
+            playScreen.classList.remove('hidden');
+            playScreen.classList.add('flex');
+
+            document.getElementById('headerBackToMapBtn').classList.remove('hidden');
+            document.getElementById('headerBackToMapBtn').classList.add('flex');
+            document.getElementById('stepsUntilLessonBadge').classList.remove('hidden');
+
+            initBoard();
+            updateUI();
+        }
+
+        function requestReturnToWorldMap() {
+            const modal = document.getElementById('confirmExitModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function cancelReturnToWorldMap() {
+            const modal = document.getElementById('confirmExitModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmReturnToWorldMap() {
+            cancelReturnToWorldMap();
+            returnToWorldMap();
+        }
+
+        function returnToWorldMap() {
+            bgmVolumeScale = 1.0;
+            document.getElementById('gamePlayScreen').classList.add('hidden');
+            document.getElementById('gamePlayScreen').classList.remove('flex');
+            document.getElementById('endGameModal').classList.add('hidden');
+            document.getElementById('endGameModal').classList.remove('flex');
+            document.getElementById('learningModal').classList.add('hidden');
+            document.getElementById('learningModal').classList.remove('flex');
+            document.getElementById('headerBackToMapBtn').classList.add('hidden');
+            document.getElementById('headerBackToMapBtn').classList.remove('flex');
+            document.getElementById('stepsUntilLessonBadge').classList.add('hidden');
+
+            document.getElementById('worldMapScreen').classList.remove('hidden');
+            window.renderWorldMap();
+        }
+
+        function startMusicPassRescue() {
+            isMusicPassMode = true;
+            triggerMusicLearning('🎵 音樂救援通關模式：答對本單元即可直接過關！');
+        }
+
+        function initBoard() {
+            board = [];
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                const row = [];
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    let gemType;
+                    do {
+                        gemType = Math.floor(Math.random() * GEM_TYPES.length);
+                    } while (
+                        (c >= 2 && row[c - 1] === gemType && row[c - 2] === gemType) ||
+                        (r >= 2 && board[r - 1][c] === gemType && board[r - 2][c] === gemType)
+                    );
+                    row.push(gemType);
+                }
+                board.push(row);
+            }
+            renderBoard(true);
+        }
+
+        function renderBoard(animateDrop = false) {
+            const boardEl = document.getElementById('gameBoard');
+            boardEl.innerHTML = '';
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'gem-cell' + (animateDrop ? ' gem-drop' : '');
+                    if (selectedCell && selectedCell.r === r && selectedCell.c === c) {
+                        cell.classList.add('selected');
+                    }
+                    cell.dataset.r = r;
+                    cell.dataset.c = c;
+
+                    const typeId = board[r][c];
+                    if (typeId !== null && GEM_TYPES[typeId]) {
+                        cell.innerHTML = GEM_TYPES[typeId].svg;
+                    }
+
+                    cell.addEventListener('pointerdown', (e) => {
+                        if (isProcessing || movesLeft <= 0) return;
+                        dragStartX = e.clientX;
+                        dragStartY = e.clientY;
+                        dragStartCell = { r, c };
+                        isDragging = true;
+                        hasSwappedByDrag = false;
+                    });
+
+                    cell.addEventListener('pointermove', (e) => {
+                        if (!isDragging || !dragStartCell || hasSwappedByDrag || isProcessing) return;
+                        const dx = e.clientX - dragStartX;
+                        const dy = e.clientY - dragStartY;
+                        if (Math.abs(dx) > 22 || Math.abs(dy) > 22) {
+                            hasSwappedByDrag = true;
+                            isDragging = false;
+                            let targetR = dragStartCell.r;
+                            let targetC = dragStartCell.c;
+                            if (Math.abs(dx) > Math.abs(dy)) {
+                                targetC += dx > 0 ? 1 : -1;
+                            } else {
+                                targetR += dy > 0 ? 1 : -1;
+                            }
+                            if (targetR >= 0 && targetR < BOARD_SIZE && targetC >= 0 && targetC < BOARD_SIZE) {
+                                selectedCell = null;
+                                attemptSwap(dragStartCell, { r: targetR, c: targetC });
+                            }
+                        }
+                    });
+
+                    cell.addEventListener('pointerup', () => {
+                        if (isDragging && !hasSwappedByDrag) {
+                            handleCellClick(r, c);
+                        }
+                        isDragging = false;
+                        dragStartCell = null;
+                    });
+
+                    boardEl.appendChild(cell);
+                }
+            }
+        }
+
+        function handleCellClick(r, c) {
+            if (isProcessing || movesLeft <= 0) return;
+            unlockAndGetAudioCtx();
+
+            if (!selectedCell) {
+                selectedCell = { r, c };
+                playSwapSound();
+                renderBoard(false);
+                return;
+            }
+
+            if (selectedCell.r === r && selectedCell.c === c) {
+                selectedCell = null;
+                renderBoard(false);
+                return;
+            }
+
+            const isAdjacent = Math.abs(selectedCell.r - r) + Math.abs(selectedCell.c - c) === 1;
+            if (isAdjacent) {
+                const from = { ...selectedCell };
+                selectedCell = null;
+                attemptSwap(from, { r, c });
+            } else {
+                selectedCell = { r, c };
+                playSwapSound();
+                renderBoard(false);
+            }
+        }
+
+        async function attemptSwap(posA, posB) {
+            isProcessing = true;
+            playSwapSound();
+
+            const temp = board[posA.r][posA.c];
+            board[posA.r][posA.c] = board[posB.r][posB.c];
+            board[posB.r][posB.c] = temp;
+            renderBoard(false);
+
+            await sleep(180);
+
+            const matches = findAllMatches();
+            if (matches.length === 0) {
+                const revert = board[posA.r][posA.c];
+                board[posA.r][posA.c] = board[posB.r][posB.c];
+                board[posB.r][posB.c] = revert;
+                renderBoard(false);
+                isProcessing = false;
+                return;
+            }
+
+            movesLeft = Math.max(0, movesLeft - 1);
+            stepsSinceLastLesson++;
+            comboCount = 0;
+
+            await processMatchesCascade(matches);
+
+            isProcessing = false;
+            updateUI();
+            checkGameStatusAfterMove();
+        }
+
+        function findAllMatches() {
+            const matchedSet = new Set();
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                let runLength = 1;
+                for (let c = 1; c <= BOARD_SIZE; c++) {
+                    if (c < BOARD_SIZE && board[r][c] !== null && board[r][c] === board[r][c - 1]) {
+                        runLength++;
+                    } else {
+                        if (runLength >= 3) {
+                            for (let k = c - runLength; k < c; k++) {
+                                matchedSet.add(`${r},${k}`);
+                            }
+                        }
+                        runLength = 1;
+                    }
+                }
+            }
+
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                let runLength = 1;
+                for (let r = 1; r <= BOARD_SIZE; r++) {
+                    if (r < BOARD_SIZE && board[r][c] !== null && board[r][c] === board[r - 1][c]) {
+                        runLength++;
+                    } else {
+                        if (runLength >= 3) {
+                            for (let k = r - runLength; k < r; k++) {
+                                matchedSet.add(`${k},${c}`);
+                            }
+                        }
+                        runLength = 1;
+                    }
+                }
+            }
+
+            return Array.from(matchedSet).map(str => {
+                const [r, c] = str.split(',').map(Number);
+                return { r, c };
+            });
+        }
+
+        async function processMatchesCascade(initialMatches) {
+            let currentMatches = initialMatches;
+
+            while (currentMatches.length > 0) {
+                comboCount++;
+                playMatchSound(comboCount);
+
+                if (comboCount >= 2) {
+                    showComboBanner(comboCount);
+                }
+
+                const cells = document.querySelectorAll('.gem-cell');
+                currentMatches.forEach(({ r, c }) => {
+                    const idx = r * BOARD_SIZE + c;
+                    if (cells[idx]) cells[idx].classList.add('gem-matched');
+                    if (board[r][c] === 0) {
+                        rubiesCollected++;
+                    }
+                    score += 30 * comboCount;
+                    rushEnergy = Math.min(100, rushEnergy + 6);
+                });
+
+                updateUI();
+                await sleep(280);
+
+                currentMatches.forEach(({ r, c }) => {
+                    board[r][c] = null;
+                });
+
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    let writeRow = BOARD_SIZE - 1;
+                    for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+                        if (board[r][c] !== null) {
+                            board[writeRow][c] = board[r][c];
+                            if (writeRow !== r) board[r][c] = null;
+                            writeRow--;
+                        }
+                    }
+                    for (let r = writeRow; r >= 0; r--) {
+                        board[r][c] = Math.floor(Math.random() * GEM_TYPES.length);
+                    }
+                }
+
+                renderBoard(true);
+                await sleep(240);
+
+                currentMatches = findAllMatches();
+            }
+        }
+
+        document.getElementById('rushBtn').addEventListener('click', async () => {
+            if (rushEnergy < 100 || isProcessing) return;
+            isProcessing = true;
+            rushEnergy = 0;
+            playPianoOctaveDemo();
+            showComboBanner('⚡ RUSH 音浪大爆發！');
+
+            const targets = [];
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === 0) targets.push({ r, c });
+                }
+            }
+            while (targets.length < 9) {
+                const rr = Math.floor(Math.random() * BOARD_SIZE);
+                const cc = Math.floor(Math.random() * BOARD_SIZE);
+                if (!targets.some(t => t.r === rr && t.c === cc)) {
+                    targets.push({ r: rr, c: cc });
+                }
+            }
+
+            await processMatchesCascade(targets.slice(0, 9));
+            isProcessing = false;
+            updateUI();
+            checkGameStatus();
+        });
+
+        let activeQuestionsList = [];
+        let currentQuestionIdx = 0;
+        let isTransitioningQuestion = false;
+
+        async function triggerMusicLearning(reasonText) {
+            unlockAndGetAudioCtx();
+            if (!reasonText.includes('音樂救援通關模式')) {
+                isMusicPassMode = false;
+            }
+            isTransitioningQuestion = false;
+            document.getElementById('endGameModal').classList.add('hidden');
+            document.getElementById('endGameModal').classList.remove('flex');
+            document.getElementById('reservedAdNotice').textContent = '';
+
+            bgmVolumeScale = 0.25;
+
+            const modal = document.getElementById('learningModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            document.getElementById('triggerReasonBadge').textContent = reasonText;
+            document.getElementById('lessonUnitTitle').textContent = currentStage.musicUnitTitle;
+
+            const cyclePool = currentStage.lessons;
+            activeQuestionsList = cyclePool[lessonCycleIndex % cyclePool.length];
+            lessonCycleIndex++;
+            currentQuestionIdx = 0;
+
+            document.querySelectorAll('.key-label').forEach(el => {
+                el.style.visibility = currentStage.showKeyLabels ? 'visible' : 'hidden';
+            });
+
+            renderLessonQuestion();
+        }
+
+        function renderRhythmSvg(kind, y) {
+            if (kind === 'quarter') {
+                return `
+                    <ellipse cx="140" cy="${y}" rx="9.5" ry="7" fill="#e11d48" transform="rotate(-18 140 ${y})"/>
+                    <line x1="148.5" y1="${y}" x2="148.5" y2="${y - 34}" stroke="#1e293b" stroke-width="2.4"/>
+                `;
+            } else if (kind === 'half') {
+                return `
+                    <ellipse cx="140" cy="${y}" rx="9.5" ry="7" fill="#ffffff" stroke="#e11d48" stroke-width="2.8" transform="rotate(-18 140 ${y})"/>
+                    <line x1="148.5" y1="${y}" x2="148.5" y2="${y - 34}" stroke="#1e293b" stroke-width="2.4"/>
+                `;
+            } else if (kind === 'dotted_half') {
+                return `
+                    <ellipse cx="136" cy="${y}" rx="9.5" ry="7" fill="#ffffff" stroke="#e11d48" stroke-width="2.8" transform="rotate(-18 136 ${y})"/>
+                    <line x1="144.5" y1="${y}" x2="144.5" y2="${y - 34}" stroke="#1e293b" stroke-width="2.4"/>
+                    <circle cx="155" cy="${y - 2}" r="3.2" fill="#e11d48"/>
+                `;
+            } else if (kind === 'dotted_quarter') {
+                return `
+                    <ellipse cx="136" cy="${y}" rx="9.5" ry="7" fill="#e11d48" transform="rotate(-18 136 ${y})"/>
+                    <line x1="144.5" y1="${y}" x2="144.5" y2="${y - 34}" stroke="#1e293b" stroke-width="2.4"/>
+                    <circle cx="155" cy="${y - 2}" r="3.2" fill="#e11d48"/>
+                `;
+            } else if (kind === 'whole') {
+                return `
+                    <ellipse cx="140" cy="${y}" rx="11" ry="7.2" fill="#ffffff" stroke="#e11d48" stroke-width="3"/>
+                `;
+            } else if (kind === 'eighth_pair') {
+                return `
+                    <ellipse cx="122" cy="${y}" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 122 ${y})"/>
+                    <line x1="130" y1="${y}" x2="130" y2="${y - 32}" stroke="#1e293b" stroke-width="2.2"/>
+                    <ellipse cx="162" cy="${y}" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 162 ${y})"/>
+                    <line x1="170" y1="${y}" x2="170" y2="${y - 32}" stroke="#1e293b" stroke-width="2.2"/>
+                    <line x1="129" y1="${y - 32}" x2="171" y2="${y - 32}" stroke="#1e293b" stroke-width="4.5"/>
+                `;
+            } else if (kind === 'quarter_rest') {
+                return `
+                    <path d="M137 32 L145 42 L136 52 L145 62 C138 64 136 70 142 74" fill="none" stroke="#e11d48" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+                `;
+            } else if (kind === 'half_rest') {
+                return `
+                    <rect x="131" y="42" width="18" height="8" fill="#e11d48" rx="1"/>
+                `;
+            } else if (kind === 'chord_c') {
+                return `
+                    <line x1="122" y1="92" x2="158" y2="92" stroke="#e11d48" stroke-width="2.5"/>
+                    <ellipse cx="140" cy="92" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 140 92)"/>
+                    <ellipse cx="140" cy="78" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 140 78)"/>
+                    <ellipse cx="140" cy="64" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 140 64)"/>
+                    <line x1="148.5" y1="92" x2="148.5" y2="34" stroke="#1e293b" stroke-width="2.3"/>
+                `;
+            } else if (kind === 'triplet') {
+                return `
+                    <ellipse cx="116" cy="${y}" rx="8.5" ry="6.2" fill="#e11d48" transform="rotate(-18 116 ${y})"/>
+                    <line x1="124" y1="${y}" x2="124" y2="${y - 30}" stroke="#1e293b" stroke-width="2.1"/>
+                    <ellipse cx="144" cy="${y}" rx="8.5" ry="6.2" fill="#e11d48" transform="rotate(-18 144 ${y})"/>
+                    <line x1="152" y1="${y}" x2="152" y2="${y - 30}" stroke="#1e293b" stroke-width="2.1"/>
+                    <ellipse cx="172" cy="${y}" rx="8.5" ry="6.2" fill="#e11d48" transform="rotate(-18 172 ${y})"/>
+                    <line x1="180" y1="${y}" x2="180" y2="${y - 30}" stroke="#1e293b" stroke-width="2.1"/>
+                    <line x1="123" y1="${y - 30}" x2="181" y2="${y - 30}" stroke="#1e293b" stroke-width="4"/>
+                    <text x="148" y="${y - 37}" font-size="12" font-weight="900" fill="#e11d48" text-anchor="middle">3</text>
+                `;
+            } else if (kind === 'syncopation') {
+                return `
+                    <ellipse cx="112" cy="${y}" rx="7.5" ry="5.5" fill="#e11d48" transform="rotate(-18 112 ${y})"/>
+                    <line x1="119" y1="${y}" x2="119" y2="${y - 28}" stroke="#1e293b" stroke-width="2"/>
+                    <line x1="119" y1="${y - 28}" x2="128" y2="${y - 21}" stroke="#1e293b" stroke-width="2.5"/>
+                    <ellipse cx="142" cy="${y}" rx="9" ry="6.5" fill="#e11d48" transform="rotate(-18 142 ${y})"/>
+                    <line x1="150" y1="${y}" x2="150" y2="${y - 30}" stroke="#1e293b" stroke-width="2.2"/>
+                    <ellipse cx="172" cy="${y}" rx="7.5" ry="5.5" fill="#e11d48" transform="rotate(-18 172 ${y})"/>
+                    <line x1="179" y1="${y}" x2="179" y2="${y - 28}" stroke="#1e293b" stroke-width="2"/>
+                    <line x1="179" y1="${y - 28}" x2="188" y2="${y - 21}" stroke="#1e293b" stroke-width="2.5"/>
+                `;
+            }
+            return '';
+        }
+
+        function renderKeySignatureSvg(sigType) {
+            const sigGroup = document.getElementById('staffKeySignatureGroup');
+            if (!sigGroup) return;
+            if (!sigType) {
+                sigGroup.innerHTML = '';
+                return;
+            }
+            // 高音譜號後方的升降記號位置（x: 64 ~ 104）
+            const configs = {
+                'G_MAJOR': [
+                    { sym: '♯', x: 66, y: 27 }
+                ],
+                'F_MAJOR': [
+                    { sym: '♭', x: 66, y: 55 }
+                ],
+                'D_MAJOR': [
+                    { sym: '♯', x: 66, y: 27 },
+                    { sym: '♯', x: 76, y: 48 }
+                ],
+                'BB_MAJOR': [
+                    { sym: '♭', x: 66, y: 55 },
+                    { sym: '♭', x: 76, y: 34 }
+                ],
+                'A_MAJOR': [
+                    { sym: '♯', x: 66, y: 27 },
+                    { sym: '♯', x: 75, y: 48 },
+                    { sym: '♯', x: 84, y: 20 }
+                ],
+                'EB_MAJOR': [
+                    { sym: '♭', x: 66, y: 55 },
+                    { sym: '♭', x: 75, y: 34 },
+                    { sym: '♭', x: 84, y: 62 }
+                ],
+                'E_MAJOR': [
+                    { sym: '♯', x: 65, y: 27 },
+                    { sym: '♯', x: 73, y: 48 },
+                    { sym: '♯', x: 81, y: 20 },
+                    { sym: '♯', x: 89, y: 41 }
+                ],
+                'AB_MAJOR': [
+                    { sym: '♭', x: 65, y: 55 },
+                    { sym: '♭', x: 73, y: 34 },
+                    { sym: '♭', x: 81, y: 62 },
+                    { sym: '♭', x: 89, y: 41 }
+                ]
+            };
+            const list = configs[sigType] || [];
+            sigGroup.innerHTML = list.map(item =>
+                `<text x="${item.x}" y="${item.y}" class="key-sig-symbol">${item.sym}</text>`
+            ).join('');
+        }
+
+        function renderLessonQuestion() {
+            const q = activeQuestionsList[currentQuestionIdx];
+            if (!q) return;
+
+            const progressPct = (currentQuestionIdx / activeQuestionsList.length) * 100;
+            document.getElementById('lessonStepBar').style.width = `${Math.max(15, progressPct)}%`;
+            document.getElementById('musicTheoryTip').textContent = q.tip;
+            document.getElementById('musicFeedback').textContent = '';
+
+            renderKeySignatureSvg(currentStage.keySignature || null);
+
+            const staffGroup = document.getElementById('staffNotesGroup');
+            const keyboardWrapper = document.getElementById('pianoKeyboardWrapper');
+            const rhythmContainer = document.getElementById('rhythmAnswerContainer');
+            const inputSwitchRow = document.getElementById('inputModeSwitchRow');
+            const micMonitor = document.getElementById('micPitchMonitor');
+            const replayLabel = document.getElementById('replayBtnLabel');
+
+            if (q.type === 'rhythm') {
+                // 節奏 / 和弦題型渲染
+                const noteInfo = NOTE_STAFF_POS[q.note] || { y: 64, ledgerLine: false };
+                staffGroup.innerHTML = renderRhythmSvg(q.rhythmKind, noteInfo.y);
+
+                keyboardWrapper.classList.add('hidden');
+                inputSwitchRow.classList.add('hidden');
+                micMonitor.classList.add('hidden');
+
+                rhythmContainer.classList.remove('hidden');
+                rhythmContainer.classList.add('grid');
+                replayLabel.textContent = '重聽這個節奏／和聲示範';
+
+                rhythmContainer.innerHTML = (q.options || []).map(opt => `
+                    <button onclick="selectRhythmOption('${opt.id}', '${opt.text}')" class="py-3 px-2.5 rounded-xl bg-white/10 hover:bg-amber-500/30 border border-white/20 text-xs font-black text-white transition active:scale-95">
+                        ${opt.text}
+                    </button>
+                `).join('');
+
+                if (q.rhythmKind === 'chord_c') {
+                    playRealPianoNote('C4', 0.85, 0.7);
+                    playRealPianoNote('E4', 0.85, 0.7);
+                    playRealPianoNote('G4', 0.85, 0.7);
+                } else {
+                    playRhythmDemonstration(q);
+                }
+            } else {
+                // 五線譜視譜彈奏題型渲染
+                const noteInfo = NOTE_STAFF_POS[q.note] || { y: 92, ledgerLine: true };
+                const y = noteInfo.y;
+                const ledgerHtml = noteInfo.ledgerLine
+                    ? `<line x1="122" y1="${y}" x2="158" y2="${y}" stroke="#1e293b" stroke-width="2.2"/>`
+                    : '';
+                const stemHtml = y >= 50
+                    ? `<line x1="148.5" y1="${y}" x2="148.5" y2="${y - 34}" stroke="#1e293b" stroke-width="2.4"/>`
+                    : `<line x1="131.5" y1="${y}" x2="131.5" y2="${y + 34}" stroke="#1e293b" stroke-width="2.4"/>`;
+
+                staffGroup.innerHTML = `
+                    ${ledgerHtml}
+                    <ellipse cx="140" cy="${y}" rx="9.5" ry="7" fill="#e11d48" transform="rotate(-18 140 ${y})"/>
+                    ${stemHtml}
+                `;
+
+                rhythmContainer.classList.add('hidden');
+                rhythmContainer.classList.remove('grid');
+
+                keyboardWrapper.classList.remove('hidden');
+                inputSwitchRow.classList.remove('hidden');
+                if (pianoInputMode === 'mic') {
+                    micMonitor.classList.remove('hidden');
+                }
+                replayLabel.textContent = '重聽這個音的鋼琴聲';
+
+                // 自動切換對應八度鍵盤（D5~G5 自動切換到高音鍵盤）
+                if (['D5', 'E5', 'F5', 'G5'].includes(q.note)) {
+                    switchKeyboardOctave('high');
+                } else {
+                    switchKeyboardOctave('low');
+                }
+
+                playRealPianoNote(q.note, 0.85, 0.7);
+            }
+        }
+
+        function playCurrentLessonDemo() {
+            if (!activeQuestionsList.length || currentQuestionIdx >= activeQuestionsList.length) return;
+            const q = activeQuestionsList[currentQuestionIdx];
+            if (!q) return;
+            if (pianoInputMode === 'mic') {
+                micCooldownUntil = Date.now() + 1000;
+            }
+            if (q.type === 'rhythm') {
+                if (q.rhythmKind === 'chord_c') {
+                    playRealPianoNote('C4', 0.9, 0.75);
+                    playRealPianoNote('E4', 0.9, 0.75);
+                    playRealPianoNote('G4', 0.9, 0.75);
+                } else {
+                    playRhythmDemonstration(q);
+                }
+            } else {
+                playRealPianoNote(q.note, 0.9, 0.75);
+            }
+        }
+
+        async function pressStaffPianoKey(note, label, btnEl, isFromRealMic = false) {
+            if (btnEl) {
+                btnEl.classList.add('active-key');
+                setTimeout(() => btnEl.classList.remove('active-key'), 180);
+            }
+
+            // 如果是真實鋼琴收音觸發，真實鋼琴已經發出聲音，App 僅播放輕柔確認音避免回音
+            if (!isFromRealMic) {
+                playRealPianoNote(note, 0.85, 0.75);
+            }
+
+            if (isTransitioningQuestion || !activeQuestionsList.length || currentQuestionIdx >= activeQuestionsList.length) return;
+            const q = activeQuestionsList[currentQuestionIdx];
+            if (!q || q.type === 'rhythm') return;
+
+            if (note === q.note) {
+                isTransitioningQuestion = true;
+                if (isFromRealMic) {
+                    playRealPianoNote('C5', 0.25, 0.45);
+                }
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-emerald-300 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = isFromRealMic
+                    ? `🎙️ 真實鋼琴辨識成功！這就是 ${q.label} (${q.note})！`
+                    : `✅ 答對了！這就是 ${q.label} (${q.note})！`;
+
+                currentQuestionIdx++;
+                if (currentQuestionIdx >= activeQuestionsList.length) {
+                    document.getElementById('lessonStepBar').style.width = '100%';
+                    await sleep(700);
+                    isTransitioningQuestion = false;
+                    completeLearningAndResumeGame('完成五線譜練習');
+                } else {
+                    await sleep(700);
+                    isTransitioningQuestion = false;
+                    renderLessonQuestion();
+                }
+            } else {
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-rose-400 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = isFromRealMic
+                    ? `🎙️ 聽到真實鋼琴彈了 ${label} (${note})，再對照五線譜找找看！`
+                    : `❌ 剛剛彈的是 ${label} (${note})，再對照五線譜位置試試！`;
+            }
+        }
+
+        async function selectRhythmOption(selectedId, optionText) {
+            if (isTransitioningQuestion || !activeQuestionsList.length || currentQuestionIdx >= activeQuestionsList.length) return;
+            const q = activeQuestionsList[currentQuestionIdx];
+            if (!q || q.type !== 'rhythm') return;
+
+            if (selectedId === q.correctId) {
+                isTransitioningQuestion = true;
+                playRealPianoNote('C5', 0.5, 0.7);
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-emerald-300 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = `✅ 節奏完全正確！就是 ${optionText}！`;
+
+                currentQuestionIdx++;
+                if (currentQuestionIdx >= activeQuestionsList.length) {
+                    document.getElementById('lessonStepBar').style.width = '100%';
+                    await sleep(700);
+                    isTransitioningQuestion = false;
+                    completeLearningAndResumeGame('完成節奏拍數練習');
+                } else {
+                    await sleep(700);
+                    isTransitioningQuestion = false;
+                    renderLessonQuestion();
+                }
+            } else {
+                playMetronomeClick(false);
+                document.getElementById('musicFeedback').className = 'text-center text-xs font-bold text-rose-400 h-5 mb-2';
+                document.getElementById('musicFeedback').textContent = `❌ 再聽一次節拍器滴答聲，仔細數數看有幾拍喔！`;
+            }
+        }
+
+        function handleReservedAdSlot() {
+            const notice = document.getElementById('reservedAdNotice');
+            notice.textContent = '贊助商廣告版位預留中（尚未開放），請先完成上方音樂練習喔！';
+        }
+
+        function completeLearningAndResumeGame(sourceText) {
+            stepsSinceLastLesson = 0;
+            bgmVolumeScale = 1.0;
+
+            if (isMusicPassMode) {
+                isMusicPassMode = false;
+                rubiesCollected = currentStage.targetRubies;
+                score += 500;
+                updateUI();
+
+                const modal = document.getElementById('learningModal');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+
+                checkGameStatus();
+                return;
+            }
+
+            movesLeft += 4;
+            rushEnergy = Math.min(100, rushEnergy + 50);
+            updateUI();
+
+            const modal = document.getElementById('learningModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+
+            showComboBanner(`🎁 ${sourceText}：+4 步繼續闖關！`);
+        }
+
+        function updateUI() {
+            document.getElementById('movesDisplay').textContent = movesLeft;
+            document.getElementById('rubyTargetDisplay').textContent = `${Math.min(rubiesCollected, currentStage.targetRubies)}/${currentStage.targetRubies}`;
+
+            const remainToLesson = Math.max(1, STEPS_PER_LESSON - stepsSinceLastLesson);
+            document.getElementById('nextLessonStepBox').textContent = `${remainToLesson} 步`;
+            document.getElementById('stepsUntilLessonDisplay').textContent = `${remainToLesson}步後教學`;
+
+            document.getElementById('rushBar').style.width = `${rushEnergy}%`;
+            document.getElementById('rushPercentText').textContent = `${rushEnergy}%`;
+
+            const rushBtn = document.getElementById('rushBtn');
+            if (rushEnergy >= 100) {
+                rushBtn.disabled = false;
+                rushBtn.className = 'px-3 py-1.5 rounded-xl text-white font-black text-xs transition cursor-pointer whitespace-nowrap rush-ready';
+            } else {
+                rushBtn.disabled = true;
+                rushBtn.className = 'px-3 py-1.5 rounded-xl bg-white/10 text-white/40 font-black text-xs transition cursor-not-allowed whitespace-nowrap';
+            }
+        }
+
+        function checkGameStatusAfterMove() {
+            if (rubiesCollected >= currentStage.targetRubies) {
+                checkGameStatus();
+                return;
+            }
+            if (stepsSinceLastLesson >= STEPS_PER_LESSON) {
+                stepsSinceLastLesson = 0;
+                updateUI();
+                triggerMusicLearning('🎼 走了 3 步！音樂教學時間到！');
+                return;
+            }
+            checkGameStatus();
+        }
+
+        function checkGameStatus() {
+            const modal = document.getElementById('endGameModal');
+            const actions = document.getElementById('endActionButtons');
+
+            if (rubiesCollected >= currentStage.targetRubies) {
+                if (currentStage.stageNum === window.unlockedStageNum && window.unlockedStageNum < STAGES_DATA.length) {
+                    window.unlockedStageNum++;
+                    localStorage.setItem('ruby_rush_unlocked_stage', window.unlockedStageNum);
+                }
+
+                if (window.CloudSync && window.CloudSync.saveProgress) {
+                    window.CloudSync.saveProgress(window.unlockedStageNum, score);
+                }
+
+                const hasNextStage = currentStage.stageNum < STAGES_DATA.length;
+                document.getElementById('endEmoji').textContent = '👑';
+                document.getElementById('endTitle').textContent = `${currentStage.name} 破關！`;
+                document.getElementById('endSubtitle').textContent = hasNextStage
+                    ? `太神啦！進度已自動存檔並解鎖「第 ${currentStage.stageNum + 1} 關」！`
+                    : '恭喜你完成全部 32 個鋼琴多調性與節奏進階關卡，成為全能音樂大師！';
+                document.getElementById('finalScore').textContent = score;
+                document.getElementById('finalRubies').textContent = `${rubiesCollected}/${currentStage.targetRubies}`;
+
+                actions.innerHTML = hasNextStage
+                    ? `<button onclick="startStage(${currentStage.stageNum + 1})" class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 font-black text-white shadow-lg">
+                           前往第 ${currentStage.stageNum + 1} 關 ➡️
+                       </button>
+                       <button onclick="returnToWorldMap()" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200">
+                           返回闖關地圖查看進度
+                       </button>`
+                    : `<button onclick="returnToWorldMap()" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 font-black text-white shadow-lg">
+                           返回闖關地圖 🏆
+                       </button>`;
+
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            } else if (movesLeft <= 0) {
+                document.getElementById('endEmoji').textContent = '🎼';
+                document.getElementById('endTitle').textContent = '步數用完囉！';
+                document.getElementById('endSubtitle').textContent = '完成本關的音樂練習，就能獲得 +4 步繼續破關！';
+                document.getElementById('finalScore').textContent = score;
+                document.getElementById('finalRubies').textContent = `${rubiesCollected}/${currentStage.targetRubies}`;
+
+                actions.innerHTML = `
+                    <button onclick="triggerMusicLearning('🎼 完成本關音樂練習繼續破關！')" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 font-black text-white shadow-lg animate-pulse">
+                        進入音樂教室 (+4 步繼續玩)
+                    </button>
+                    <button onclick="requestReturnToWorldMap()" class="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-300">
+                        返回闖關地圖
+                    </button>
+                `;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function showComboBanner(val) {
+            const banner = document.getElementById('comboBanner');
+            const text = document.getElementById('comboText');
+            text.textContent = typeof val === 'number' ? `${val}x 節奏連擊！` : val;
+            banner.classList.remove('opacity-0');
+            setTimeout(() => {
+                banner.classList.add('opacity-0');
+            }, 1200);
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // 確保音樂森林闖關地圖在頁面載入完成時穩定呈現並可點按
+        function ensureWorldMapVisible() {
+            const mapScreen = document.getElementById('worldMapScreen');
+            const playScreen = document.getElementById('gamePlayScreen');
+            if (playScreen && playScreen.classList.contains('hidden') && mapScreen) {
+                mapScreen.classList.remove('hidden');
+            }
+            if (typeof window.renderWorldMap === 'function') {
+                window.renderWorldMap();
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', ensureWorldMapVisible);
+        ensureWorldMapVisible();
+    </script>
+</body>
+</html>
